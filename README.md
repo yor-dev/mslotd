@@ -275,6 +275,12 @@ uses this machine's CPU count, memory, and NVIDIA GPU count, and it does not
 count what your other programs use. To keep room for your own work, set smaller
 totals.
 
+On Linux with cgroup v2, automatic detection uses the tightest visible limits
+on the daemon and its parent groups. It rounds the CPU quota up to whole slots
+(1.8 CPUs gives two slots) and caps them at the number of CPUs allowed by affinity.
+Memory is the smaller of `MemTotal` and the cgroup memory limit, in whole MiB.
+Explicit CPU and memory settings override detection independently.
+
 | Variable | Meaning |
 | --- | --- |
 | `MSLOTD_ROOT` | Private runtime directory; default `~/.local/share/mslotd` |

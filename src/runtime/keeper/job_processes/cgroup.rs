@@ -22,13 +22,9 @@ impl Owner {
     pub(crate) fn detect(key: &str) -> Result<Option<Self>> {
         #[cfg(target_os = "linux")]
         {
-            let Ok(text) = fs::read_to_string("/proc/self/cgroup") else {
+            let Ok(Some(root)) = crate::app::cgroup::current() else {
                 return Ok(None);
             };
-            let Some(path) = text.lines().find_map(|line| line.strip_prefix("0::")) else {
-                return Ok(None);
-            };
-            let root = Path::new("/sys/fs/cgroup").join(path.trim_start_matches('/'));
             let probe = root.join(format!(".mslotd-probe-{}", std::process::id()));
             if fs::create_dir(&probe).is_err() {
                 let _ = fs::remove_dir(&probe);

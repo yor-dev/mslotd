@@ -250,6 +250,10 @@ impl AppConfig {
 }
 
 fn available_parallelism() -> Result<u32> {
+    #[cfg(target_os = "linux")]
+    if let Some(cpus) = super::cgroup::cpus()? {
+        return Ok(cpus);
+    }
     Ok(std::thread::available_parallelism()?
         .get()
         .try_into()
@@ -273,8 +277,11 @@ fn detect_total_memory_mb() -> Result<u64> {
     }
     #[cfg(not(target_os = "macos"))]
     {
-        parse_total_memory_mb(&fs::read_to_string("/proc/meminfo")?)
-            .ok_or_else(|| "memory detection: MemTotal kB missing in /proc/meminfo".into())
+        let total = parse_total_memory_mb(&fs::read_to_string("/proc/meminfo")?)
+            .ok_or_else(|| "memory detection: MemTotal kB missing in /proc/meminfo")?;
+        #[cfg(target_os = "linux")]
+        let total = super::cgroup::memory_mb(total)?;
+        Ok(total)
     }
 }
 
