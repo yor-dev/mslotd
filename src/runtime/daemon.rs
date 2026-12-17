@@ -6,6 +6,7 @@ use super::keeper::AttemptId;
 use super::keeper_runtime::{KeeperRuntime, Registration};
 use crate::app::config::AppConfig;
 use crate::app::error::Result;
+use crate::model::cpu::Cpu;
 use crate::model::job::{JobState, SubmitRequest};
 use crate::proto::channel::Channel;
 use crate::proto::ipc::{Request, Response};
@@ -740,11 +741,7 @@ impl Server {
     }
     fn schedule(&mut self) -> Result<()> {
         let config = self.store.config();
-        let totals = [
-            config.total_cpus as u64,
-            config.total_memory_mb,
-            config.total_gpus as u64,
-        ];
+        let totals = config.capacity();
         let used = self.runtime.engine.usage();
         let free = std::array::from_fn(|i| totals[i].saturating_sub(used[i]));
         let active = self.store.view().reserved_jobs()?;
@@ -857,7 +854,7 @@ fn validate(store: &Store, submission: &SubmitRequest, parent: Option<i64>) -> R
 fn resource_shortfall(
     config: &AppConfig,
     partition: &str,
-    cpus: u32,
+    cpus: Cpu,
     tasks: u32,
     memory_mb: u64,
     gpus: u32,
@@ -868,12 +865,14 @@ fn resource_shortfall(
     } else {
         0
     };
+    let requested = cpus.for_tasks(tasks);
+    if requested.0 > Cpu::whole(available.0).0 {
+        return Some(format!(
+            "requested CPUs: {requested}, available total: {} (partition {partition})",
+            available.0
+        ));
+    }
     for (resource, requested, total) in [
-        (
-            "CPUs",
-            u64::from(cpus) * u64::from(tasks),
-            u64::from(available.0),
-        ),
         ("memory (MB)", memory_mb, available.1),
         ("GPUs", u64::from(gpus), u64::from(gpu_total)),
     ] {

@@ -212,7 +212,7 @@ mod tests {
         let args = ResourceArgs {
             job_name: Some("demo".to_string()),
             partition: Some(config.default_partition().to_string()),
-            cpus_per_task: Some(4),
+            cpus_per_task: Some(crate::model::cpu::Cpu::whole(4)),
             ntasks: Some(2),
             mem: Some("2G".to_string()),
             time: Some("00:30:00".to_string()),
@@ -225,7 +225,7 @@ mod tests {
         assert_eq!(resolved.job_name.as_deref(), Some("demo"));
         assert_eq!(resolved.partition, config.default_partition());
         assert_eq!(resolved.cwd, "/tmp");
-        assert_eq!(resolved.requested_cpus, 4);
+        assert_eq!(resolved.requested_cpus, crate::model::cpu::Cpu::whole(4));
         assert_eq!(resolved.requested_tasks, 2);
         assert_eq!(resolved.requested_memory_mb, 2048);
         assert_eq!(resolved.requested_gpus, 0);

@@ -15,13 +15,17 @@ limits; these existing limits can still restrict the program.
 Invoke commands only as `mslotd <subcommand>`, including inside jobs. Options,
 value formats, and job environment variables follow Slurm's meanings.
 Unsupported options and combinations return errors.
-There are two intentional exceptions: top-level jobs require `-t`, which is a
-planned duration and does not kill the job, and actual resource usage is not
-limited. See the [supported commands](docs/slurm-compatibility.md) for the supported subset.
+Top-level jobs require `-t` as a scheduling estimate. It never kills a job.
+As an extension to Slurm, `-c` accepts fractional CPU reservations. See the [supported commands](docs/slurm-compatibility.md) for the supported subset.
 
 Defaults are one task, one CPU per task, 512 MiB, and zero GPUs. Task count,
 CPUs per task, and memory must be positive. Requests larger than the machine
 are rejected. `--mem=0` is currently unsupported.
+
+For example, `mslotd sbatch -t 30 -c 0.5 train.sh` reserves half a CPU.
+Two such jobs fit in one CPU slot. The job receives `SLURM_CPUS_PER_TASK=0.5`,
+which an inner `mslotd srun` inherits. If a program requires an integer thread
+count, set that separately. The reservation does not throttle CPU usage.
 
 ## Install
 
@@ -182,7 +186,7 @@ Shared resource options for `mslotd sbatch`, `mslotd srun`, and `mslotd salloc`:
 | --- | --- |
 | `-J`, `--job-name` | Job name |
 | `-p`, `--partition` | Configured partition |
-| `-c`, `--cpus-per-task` | Declared CPUs per task |
+| `-c`, `--cpus-per-task` | Declared CPUs per task, in increments of 0.001 |
 | `-n`, `--ntasks` | Task count for the allocation or `mslotd srun` step |
 | `--mem` | Total declared memory, such as `512M` or `8G` |
 | `-t`, `--time` | Planned duration; not an execution deadline |

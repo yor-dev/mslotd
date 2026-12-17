@@ -1,4 +1,5 @@
 use crate::app::config::AppConfig;
+use crate::model::cpu::Cpu;
 use crate::model::display::{
     display_job_id, format_exit_status, format_job_alloc_tres, format_job_req_tres,
 };
@@ -81,9 +82,9 @@ impl SacctField {
             Self::ExitCode => format_exit_status(job),
             Self::Elapsed => crate::util::time::format_duration_secs(elapsed_seconds(job)),
             Self::AllocCpus => if job.start_time.is_some() {
-                job.allocation(config)[0]
+                Cpu(job.allocation(config)[0])
             } else {
-                0
+                Cpu(0)
             }
             .to_string(),
             Self::ReqMem => format!("{}M", job.requested_memory_mb),

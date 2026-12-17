@@ -1,3 +1,4 @@
+use crate::model::cpu::Cpu;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -108,7 +109,7 @@ pub struct JobRecord {
     pub partition: String,
     pub command: String,
     pub cwd: String,
-    pub requested_cpus: u32,
+    pub requested_cpus: Cpu,
     pub requested_tasks: u32,
     pub requested_memory_mb: u64,
     pub requested_gpus: u32,
@@ -133,7 +134,7 @@ pub struct JobRecord {
     pub exclusive: bool,
     pub assigned_gpu_ids: Vec<u32>,
     #[serde(default)]
-    pub allocated_cpus: Option<u32>,
+    pub allocated_cpus: Option<Cpu>,
     #[serde(default)]
     pub allocated_gpus: Option<u32>,
     pub script_path: String,
@@ -151,11 +152,11 @@ pub struct JobRecord {
 impl JobRecord {
     pub(crate) fn allocation(&self, config: &crate::app::config::AppConfig) -> [u64; 3] {
         [
-            self.allocated_cpus.map(u64::from).unwrap_or_else(|| {
+            self.allocated_cpus.map(|c| c.0).unwrap_or_else(|| {
                 if self.exclusive && self.start_time.is_none() {
-                    config.total_cpus.into()
+                    Cpu::whole(config.total_cpus).0
                 } else {
-                    u64::from(self.requested_cpus) * u64::from(self.requested_tasks)
+                    self.requested_cpus.for_tasks(self.requested_tasks).0
                 }
             }),
             self.requested_memory_mb,
@@ -192,7 +193,7 @@ pub struct SubmitRequest {
     pub script_name: String,
     pub script_body: String,
     pub command_override: Option<String>,
-    pub requested_cpus: u32,
+    pub requested_cpus: Cpu,
     pub requested_tasks: u32,
     pub requested_memory_mb: u64,
     pub requested_gpus: u32,
@@ -225,7 +226,7 @@ pub struct PartitionInfo {
     pub total_cpus: u32,
     pub total_memory_mb: u64,
     pub total_gpus: u32,
-    pub allocated_cpus: u32,
+    pub allocated_cpus: Cpu,
     pub allocated_memory_mb: u64,
     pub allocated_gpus: u32,
     pub running_jobs: usize,

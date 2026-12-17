@@ -1,3 +1,4 @@
+use crate::model::cpu::Cpu;
 use std::path::Path;
 
 use crate::app::error::{MslotdError, Result};
@@ -131,10 +132,10 @@ pub(crate) fn filter_jobs(
         .collect()
 }
 
-pub(crate) fn partition_state(allocated_cpus: u32, total_cpus: u32) -> String {
-    if allocated_cpus == 0 {
+pub(crate) fn partition_state(allocated_cpus: Cpu, total_cpus: u32) -> String {
+    if allocated_cpus.0 == 0 {
         "idle"
-    } else if allocated_cpus >= total_cpus {
+    } else if allocated_cpus.0 >= Cpu::whole(total_cpus).0 {
         "alloc"
     } else {
         "mix"

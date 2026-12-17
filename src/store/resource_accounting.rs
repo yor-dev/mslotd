@@ -1,10 +1,11 @@
 use crate::app::error::Result;
+use crate::model::cpu::Cpu;
 use crate::store::support::parse_gpu_ids;
 
 use super::Store;
 
 impl Store {
-    pub(super) fn running_usage_totals(&self, partition: Option<&str>) -> Result<(u32, u64, u32)> {
+    pub(super) fn running_usage_totals(&self, partition: Option<&str>) -> Result<(Cpu, u64, u32)> {
         self.conn.query_row(
             "SELECT COALESCE(SUM(COALESCE(allocated_cpus, requested_cpus * requested_tasks)), 0), COALESCE(SUM(requested_memory_mb), 0),
                     COALESCE(SUM(COALESCE(allocated_gpus, requested_gpus)), 0)

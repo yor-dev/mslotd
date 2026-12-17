@@ -1,3 +1,4 @@
+use crate::model::cpu::Cpu;
 use rusqlite::params;
 
 use crate::app::error::Result;
@@ -214,7 +215,7 @@ impl Store {
             max_rss_kb=CASE WHEN ?1='PENDING' THEN NULL ELSE max_rss_kb END,
             reserved=?10, start_time=CASE WHEN ?1='PENDING' THEN NULL WHEN ?11 THEN COALESCE(start_time,?8) ELSE start_time END,
             end_time=CASE WHEN ?1 IN ('COMPLETED','FAILED','CANCELLED','NODE_FAIL') THEN ?8 ELSE NULL END WHERE id=?9",
-            params![state, reason, pgid, code, signal, gpu_ids, attempt.id.generation, now_ts(), attempt.id.job, attempt.phase.reservation().is_some(), starting, attempt.phase.reservation().map(|r| r.declared[0] as i64), attempt.phase.reservation().map(|r| r.declared[2] as i64), crate::runtime::engine::MAX_BATCH_REQUEUE])?;
+            params![state, reason, pgid, code, signal, gpu_ids, attempt.id.generation, now_ts(), attempt.id.job, attempt.phase.reservation().is_some(), starting, attempt.phase.reservation().map(|r| Cpu(r.declared[0])), attempt.phase.reservation().map(|r| r.declared[2] as i64), crate::runtime::engine::MAX_BATCH_REQUEUE])?;
         transaction.execute("UPDATE jobs SET (state,state_reason,pgid,pid,exit_code,term_signal,start_time,end_time,allocated_cpus,allocated_gpus,max_rss_kb) =
             (SELECT state,state_reason,pgid,pid,exit_code,term_signal,start_time,end_time,allocated_cpus,allocated_gpus,max_rss_kb FROM jobs WHERE id=?1)
             WHERE id=(SELECT step_job_id FROM task_steps WHERE parent_job_id=?1)", [attempt.id.job])?;
@@ -256,7 +257,7 @@ mod tests {
             parent: None,
             phase: Phase::Starting {
                 reservation: Some(Reservation {
-                    declared: [2, 256, 1],
+                    declared: [2000, 256, 1],
                     gpu_ids: vec![0],
                 }),
             },
@@ -268,7 +269,10 @@ mod tests {
             "CONFIGURING"
         );
         assert_eq!(store.get_job(1).unwrap().unwrap().state.short_code(), "CF");
-        assert_eq!(store.running_usage_totals(None).unwrap(), (2, 256, 1));
+        assert_eq!(
+            store.running_usage_totals(None).unwrap(),
+            (Cpu::whole(2), 256, 1)
+        );
         assert_eq!(store.gpu_ids_in_use(None).unwrap(), vec![0]);
         assert_eq!(
             store
@@ -290,7 +294,7 @@ mod tests {
         };
         store.save_attempt(&attempt).unwrap();
         assert_eq!(store.load_attempts().unwrap(), vec![attempt]);
-        assert_eq!(store.running_usage_totals(None).unwrap(), (0, 0, 0));
+        assert_eq!(store.running_usage_totals(None).unwrap(), (Cpu(0), 0, 0));
         assert!(store.view().reserved_jobs().unwrap().is_empty());
         store.conn.execute("INSERT INTO jobs(id,name,state,command,cwd,requested_cpus,requested_memory_mb,requested_gpus,submit_time) VALUES(2,'cancelled','PENDING','true','/tmp',2,256,1,0)",[]).unwrap();
         store
@@ -308,7 +312,7 @@ mod tests {
                 },
             })
             .unwrap();
-        assert_eq!(store.running_usage_totals(None).unwrap(), (0, 0, 0));
+        assert_eq!(store.running_usage_totals(None).unwrap(), (Cpu(0), 0, 0));
         assert!(store.view().reserved_jobs().unwrap().is_empty());
         assert_eq!(store.get_job(2).unwrap().unwrap().start_time, None);
 

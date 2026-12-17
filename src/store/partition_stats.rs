@@ -1,3 +1,4 @@
+use crate::model::cpu::Cpu;
 use rusqlite::params;
 
 use super::Store;
@@ -5,7 +6,7 @@ use crate::app::error::Result;
 use crate::model::job::JobState;
 
 pub(super) struct PartitionStats {
-    pub(super) allocated_cpus: u32,
+    pub(super) allocated_cpus: Cpu,
     pub(super) allocated_memory_mb: u64,
     pub(super) allocated_gpus: u32,
     pub(super) running_jobs: usize,

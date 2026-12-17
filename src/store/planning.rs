@@ -1,3 +1,4 @@
+use crate::model::cpu::Cpu;
 use rusqlite::OptionalExtension;
 
 use super::ReadView;
@@ -49,7 +50,7 @@ impl ReadView<'_> {
         free: crate::runtime::backfill::Resources,
         now: i64,
     ) -> Result<bool> {
-        Ok(self.conn.query_row("SELECT EXISTS(SELECT 1 FROM jobs WHERE state='PENDING' AND parent_job_id IS NULL AND requested_cpus*requested_tasks<=?1 AND requested_memory_mb<=?2 AND requested_gpus<=?3 AND held=0 AND (begin_time IS NULL OR begin_time<=?4))",rusqlite::params![free[0],free[1],free[2],now],|r|r.get(0))?)
+        Ok(self.conn.query_row("SELECT EXISTS(SELECT 1 FROM jobs WHERE state='PENDING' AND parent_job_id IS NULL AND ROUND(requested_cpus*1000)*requested_tasks<=?1 AND requested_memory_mb<=?2 AND requested_gpus<=?3 AND held=0 AND (begin_time IS NULL OR begin_time<=?4))",rusqlite::params![free[0],free[1],free[2],now],|r|r.get(0))?)
     }
     pub(crate) fn has_pending(&self) -> Result<bool> {
         Ok(self.conn.query_row(
@@ -69,7 +70,7 @@ impl ReadView<'_> {
             let duration: Option<i64> = r.get(5)?;
             Ok(crate::runtime::backfill::ActiveReservation {
                 id: r.get(0)?,
-                declared: [r.get(1)?, r.get(2)?, r.get(3)?],
+                declared: [r.get::<_, Cpu>(1)?.0, r.get(2)?, r.get(3)?],
                 end: start.zip(duration).map(|(s, d)| s.saturating_add(d)),
                 exclusive: r.get(6)?,
                 array_job_id: r.get(7)?,
@@ -143,7 +144,7 @@ mod tests {
         let pending = store.view().next_pending_jobs().unwrap();
         assert_eq!(pending.len(), 1);
         assert_eq!(pending[0].id, 1);
-        assert_eq!(pending[0].requested_cpus, 2);
+        assert_eq!(pending[0].requested_cpus, crate::model::cpu::Cpu::whole(2));
         assert_eq!(pending[0].requested_memory_mb, 256);
         assert_eq!(pending[0].requested_gpus, 1);
         assert_eq!(
@@ -169,7 +170,7 @@ mod tests {
             )
             .unwrap();
         let active = store.view().reserved_jobs().unwrap();
-        let plan = crate::runtime::backfill::plan([2, 256, 1], &active, &pending, 1);
+        let plan = crate::runtime::backfill::plan(store.config.capacity(), &active, &pending, 1);
         assert_eq!(
             plan.decisions,
             vec![(1, crate::runtime::backfill::Decision::Resources)]

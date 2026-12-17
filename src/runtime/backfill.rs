@@ -1,7 +1,8 @@
+use crate::model::cpu::Cpu;
 #[derive(Debug, Clone)]
 pub(crate) struct PlanningRow {
     pub id: i64,
-    pub requested_cpus: u32,
+    pub requested_cpus: Cpu,
     pub requested_tasks: u32,
     pub requested_memory_mb: u64,
     pub requested_gpus: u32,
@@ -29,11 +30,12 @@ pub(crate) struct ActiveReservation {
     pub array_job_id: Option<i64>,
 }
 
+/// CPU in thousandths of a core, memory in MiB, and GPU count.
 pub type Resources = [u64; 3];
 
 pub(crate) fn planning_request(job: &PlanningRow) -> Resources {
     [
-        u64::from(job.requested_cpus) * u64::from(job.requested_tasks),
+        job.requested_cpus.for_tasks(job.requested_tasks).0,
         job.requested_memory_mb,
         u64::from(job.requested_gpus),
     ]
@@ -200,7 +202,7 @@ mod tests {
     fn job(id: i64, resources: Resources, duration: u64) -> PlanningRow {
         let mut job = PlanningRow {
             id,
-            requested_cpus: 1,
+            requested_cpus: Cpu(1),
             requested_tasks: 1,
             requested_memory_mb: 1,
             requested_gpus: 0,
@@ -218,7 +220,7 @@ mod tests {
             user_name: String::new(),
             partition: "cpu".into(),
         };
-        job.requested_cpus = resources[0] as u32;
+        job.requested_cpus = Cpu(resources[0]);
         job.requested_memory_mb = resources[1];
         job.requested_gpus = resources[2] as u32;
         job.time_limit_secs = Some(duration);

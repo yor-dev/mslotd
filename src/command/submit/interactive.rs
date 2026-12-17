@@ -1,3 +1,4 @@
+use crate::model::cpu::Cpu;
 use std::path::PathBuf;
 
 use crate::app::config::AppConfig;
@@ -61,14 +62,11 @@ pub(crate) fn run_srun(config: AppConfig, args: SrunArgs) -> Result<()> {
         }
         let broadcast_input = configure_input(args.input.as_deref(), tasks)?;
         let cpus = args.resources.cpus_per_task.unwrap_or(job.requested_cpus);
-        if tasks == 0
-            || cpus == 0
-            || u64::from(tasks) * u64::from(cpus) > job.allocation(&config)[0]
-        {
+        if tasks == 0 || cpus.0 == 0 || cpus.for_tasks(tasks).0 > job.allocation(&config)[0] {
             return Err(format!(
                 "step CPU request must be positive and within allocation: {tasks} tasks * {cpus} CPUs/task = {} CPUs requested, {} CPUs allocated",
-                u64::from(tasks) * u64::from(cpus),
-                job.allocation(&config)[0]
+                cpus.for_tasks(tasks),
+                Cpu(job.allocation(&config)[0])
             )
             .into());
         }

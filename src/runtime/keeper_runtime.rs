@@ -198,11 +198,7 @@ impl KeeperRuntime {
                 declared: job.allocation(config),
                 gpu_ids: gpu_ids.clone(),
             }),
-            [
-                config.total_cpus.into(),
-                config.total_memory_mb,
-                config.total_gpus.into(),
-            ],
+            config.capacity(),
         )?;
         self.save(store, job.id)?;
         if let Err(error) = self.create_cgroup(id) {
@@ -375,15 +371,7 @@ impl KeeperRuntime {
                 gpu_ids: store.allocate_gpu_ids(job.allocation(config)[2] as u32)?,
             })
         };
-        self.engine.start(
-            id,
-            reservation,
-            [
-                config.total_cpus.into(),
-                config.total_memory_mb,
-                config.total_gpus.into(),
-            ],
-        )?;
+        self.engine.start(id, reservation, config.capacity())?;
         if let Err(error) = self.create_cgroup(id) {
             self.launch_failed(store, job.id, error.to_string())?;
             return Ok(());

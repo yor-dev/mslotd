@@ -1,4 +1,5 @@
 use crate::app::error::{MslotdError, Result};
+use crate::model::cpu::Cpu;
 use crate::model::job::JobRecord;
 use crate::util::time::now_ts;
 use rusqlite::params;
@@ -19,8 +20,8 @@ impl Store {
             return Err("parent is not running".into());
         }
         let tasks = request.requested_tasks;
-        let cpus = u64::from(tasks) * u64::from(request.requested_cpus);
-        if tasks == 0 || request.requested_cpus == 0 || cpus > parent.allocation(&self.config)[0] {
+        let cpus = request.requested_cpus.for_tasks(tasks).0;
+        if tasks == 0 || cpus == 0 || cpus > parent.allocation(&self.config)[0] {
             return Err("step CPU request must be positive and within its allocation".into());
         }
         let name = request
@@ -50,7 +51,7 @@ impl Store {
                 tasks,
                 parent.allocation(&self.config)[2],
                 submit_time,
-                if request.step.exact { cpus } else { parent.allocation(&self.config)[0] },
+                Cpu(if request.step.exact { cpus } else { parent.allocation(&self.config)[0] }),
                 parent.allocation(&self.config)[2],
                 request.step.overlap,
                 serde_json::to_string(&request.export_env)?,

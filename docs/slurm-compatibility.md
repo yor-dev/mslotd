@@ -25,7 +25,11 @@ required unless `--wrap` is supplied. Width and alignment modifiers are rejected
 
 ## Values and formats
 
-- Resources are positive integer tasks, CPUs per task, and total memory. GPUs
+- `-c` accepts positive CPU counts with up to three decimal places. This is an
+  mslotd extension. For example, `-n 3 -c 0.5` reserves 1.5 CPUs and exports
+  `SLURM_CPUS_PER_TASK=0.5`. CPU totals in reports and job environment
+  variables can also be fractional. Machine capacity remains a whole number.
+- Task count and total memory must be positive integers. GPUs
   are a nonnegative integer. Memory accepts K, M, G, and T units. GPUs require a
   configured GPU partition. `mslotd sbatch --exclusive` reserves all CPUs and, in a GPU partition, all GPUs.
 - `-t` accepts minutes, `minutes:seconds`, `hours:minutes:seconds`, and

@@ -26,16 +26,7 @@ pub(crate) fn plan_pending(
     }
     let running = store.reserved_jobs()?;
     let config = store.config();
-    let mut plan = crate::runtime::backfill::plan(
-        [
-            u64::from(config.total_cpus),
-            config.total_memory_mb,
-            u64::from(config.total_gpus),
-        ],
-        &running,
-        &pending,
-        now_ts(),
-    );
+    let mut plan = crate::runtime::backfill::plan(config.capacity(), &running, &pending, now_ts());
     plan.decisions.extend(blocked);
     Ok(plan)
 }

@@ -1,4 +1,5 @@
 use crate::app::config::AppConfig;
+use crate::model::cpu::Cpu;
 use crate::model::display::display_job_id;
 use crate::model::job::{JobRecord, JobState};
 use crate::util::time::now_ts;
@@ -94,9 +95,9 @@ impl SqueueField {
             Self::NumTasks => job.requested_tasks.to_string(),
             Self::NumNodes => "1".into(),
             Self::ReqCpus => if job.state == JobState::Pending {
-                u64::from(job.requested_cpus) * u64::from(job.requested_tasks)
+                job.requested_cpus.for_tasks(job.requested_tasks)
             } else {
-                job.allocation(config)[0]
+                Cpu(job.allocation(config)[0])
             }
             .to_string(),
             Self::ReqMem => format!("{}M", job.requested_memory_mb),

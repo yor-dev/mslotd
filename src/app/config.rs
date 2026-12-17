@@ -80,6 +80,14 @@ impl std::ops::DerefMut for AppConfig {
 }
 
 impl AppConfig {
+    pub(crate) fn capacity(&self) -> [u64; 3] {
+        [
+            crate::model::cpu::Cpu::whole(self.total_cpus).0,
+            self.total_memory_mb,
+            self.total_gpus.into(),
+        ]
+    }
+
     pub fn load() -> Result<Self> {
         let mut settings = Settings::read();
         let paths = RuntimePaths::from_settings(&settings)?;

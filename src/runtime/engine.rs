@@ -10,6 +10,7 @@ pub(crate) const MAX_BATCH_REQUEUE: u32 = 5;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Reservation {
+    #[serde(with = "crate::model::cpu::resources")]
     pub declared: Resources,
     pub gpu_ids: Vec<u32>,
 }

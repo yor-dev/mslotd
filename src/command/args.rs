@@ -1,3 +1,4 @@
+use crate::model::cpu::Cpu;
 use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand};
@@ -121,8 +122,8 @@ pub struct ResourceArgs {
     pub(crate) job_name: Option<String>,
     #[arg(long, short = 'p')]
     pub(crate) partition: Option<String>,
-    #[arg(long, short = 'c')]
-    pub(crate) cpus_per_task: Option<u32>,
+    #[arg(long, short = 'c', help = "CPUs per task, in increments of 0.001")]
+    pub(crate) cpus_per_task: Option<Cpu>,
     #[arg(long, short = 'n')]
     pub(crate) ntasks: Option<u32>,
     #[arg(long)]
@@ -142,7 +143,7 @@ pub(crate) struct ResolvedResourceArgs {
     pub(crate) job_name: Option<String>,
     pub(crate) partition: String,
     pub(crate) cwd: String,
-    pub(crate) requested_cpus: u32,
+    pub(crate) requested_cpus: Cpu,
     pub(crate) requested_tasks: u32,
     pub(crate) requested_memory_mb: u64,
     pub(crate) requested_gpus: u32,
@@ -191,7 +192,7 @@ impl ResourceArgs {
             return Err(MslotdError::from(format!("unknown partition: {partition}")));
         }
 
-        let requested_cpus = self.cpus_per_task.unwrap_or(1);
+        let requested_cpus = self.cpus_per_task.unwrap_or(Cpu::whole(1));
         let requested_tasks = self.ntasks.unwrap_or(1);
         let requested_memory_mb = match &self.mem {
             Some(value) => parse_mem_mb(value)?,
@@ -200,7 +201,7 @@ impl ResourceArgs {
         if requested_tasks == 0 {
             return Err("task count (-n/--ntasks) must be positive".into());
         }
-        if requested_cpus == 0 {
+        if requested_cpus.0 == 0 {
             return Err("CPUs per task (-c/--cpus-per-task) must be positive".into());
         }
         if requested_memory_mb == 0 {

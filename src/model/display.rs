@@ -1,4 +1,5 @@
 use crate::app::config::AppConfig;
+use crate::model::cpu::Cpu;
 use crate::model::job::{JobRecord, JobState};
 
 pub(crate) fn display_job_id(job: &JobRecord) -> String {
@@ -27,10 +28,7 @@ pub(crate) fn format_exit_status(job: &JobRecord) -> String {
 
 pub(crate) fn format_job_req_tres(job: &JobRecord) -> String {
     let mut values = vec![
-        format!(
-            "cpu={}",
-            job.requested_cpus.saturating_mul(job.requested_tasks)
-        ),
+        format!("cpu={}", job.requested_cpus.for_tasks(job.requested_tasks)),
         format!("mem={}M", job.requested_memory_mb),
     ];
     if job.requested_gpus > 0 {
@@ -44,7 +42,7 @@ pub(crate) fn format_job_alloc_tres(config: &AppConfig, job: &JobRecord) -> Stri
         return String::new();
     }
     let [cpus, memory, gpus] = job.allocation(config);
-    let mut values = vec![format!("cpu={cpus}"), format!("mem={memory}M")];
+    let mut values = vec![format!("cpu={}", Cpu(cpus)), format!("mem={memory}M")];
     if job.state != JobState::Pending {
         values.push("node=1".to_string());
     }

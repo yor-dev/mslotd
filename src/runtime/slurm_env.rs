@@ -1,3 +1,4 @@
+use crate::model::cpu::Cpu;
 use std::collections::BTreeMap;
 
 use crate::app::config::AppConfig;
@@ -35,11 +36,11 @@ pub(crate) fn build(
     environment.insert("SLURM_NNODES".into(), "1".into());
     environment.insert(
         "SLURM_CPUS_ON_NODE".into(),
-        job.allocation(config)[0].to_string(),
+        Cpu(job.allocation(config)[0]).to_string(),
     );
     environment.insert(
         "SLURM_JOB_CPUS_PER_NODE".into(),
-        job.allocation(config)[0].to_string(),
+        Cpu(job.allocation(config)[0]).to_string(),
     );
     environment.insert(
         "SLURM_MEM_PER_NODE".into(),
