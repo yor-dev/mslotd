@@ -1,0 +1,9 @@
+.codex
+.vscode
+
+/target
+/logs/
+/var/*
+!/var/.gitkeep
+
+/tmp/

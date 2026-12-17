@@ -1,0 +1,303 @@
+# mslotd
+
+A personal job scheduler for one macOS or Linux machine, based on
+[slotd](https://github.com/ymgaq/slotd).
+
+Scheduling is by declaration: each job declares the CPUs, memory, and GPUs it
+needs, and starts only when the declared amounts of running jobs plus its own
+fit within the machine totals. Scheduling never looks at actual use, and
+mslotd does not limit it; a job that declares one CPU and uses eight still
+runs. There is no CPU affinity or memory enforcement. mslotd records each
+job's peak memory, shown by `mslotd sacct -o MaxRSS`, so you can check your
+declarations. Jobs inherit the submitting shell's umask and soft resource
+limits; these existing limits can still restrict the program.
+
+Invoke commands only as `mslotd <subcommand>`, including inside jobs. Options,
+value formats, and job environment variables follow Slurm's meanings.
+Unsupported options and combinations return errors.
+There are two intentional exceptions: top-level jobs require `-t`, which is a
+planned duration and does not kill the job, and actual resource usage is not
+limited. See the [supported commands](docs/slurm-compatibility.md) for the supported subset.
+
+Defaults are one task, one CPU per task, 512 MiB, and zero GPUs. Task count,
+CPUs per task, and memory must be positive. Requests larger than the machine
+are rejected. `--mem=0` is currently unsupported.
+
+## Install
+
+Requires Rust 1.91 or newer and Unix sockets.
+
+```sh
+cargo install --git https://github.com/yor-dev/mslotd --locked
+mslotd service start
+```
+
+`mslotd service start` registers the installed binary as a login service and starts it. Running it again re-registers it; running jobs keep going.
+
+## Update
+
+```sh
+mslotd update
+```
+
+`mslotd update` builds the latest version first, then replaces the installed binary and restarts the service. A failed build leaves everything unchanged, and running jobs keep going.
+
+## Service
+
+```sh
+mslotd service stop
+```
+
+`mslotd service stop` stops the daemon and removes the login registration. On Linux, registration enables user linger when allowed; removing the service does not disable it.
+
+## Use
+
+```sh
+mslotd sbatch -t 30 -c 2 --mem 4G train.sh
+mslotd sbatch -t 30 --wrap 'python train.py --seed 4'
+mslotd srun -t 5 -l -n 2 sh -c 'echo rank=$SLURM_PROCID'
+mslotd salloc -t 30 -n 2
+# Inside the allocation:
+mslotd srun -n 1 hostname
+exit
+```
+
+Provide your own scripts and programs. Batch scripts must start with a shebang,
+such as `#!/bin/sh`. `mslotd sbatch job.sh arg1 'arg 2'` passes arguments to the script.
+`--wrap` runs a command through `/bin/sh`.
+
+For `mslotd sbatch` and `mslotd salloc`, `-n` reserves a task count. The batch script, command,
+or allocation shell runs once. An inner `mslotd srun` uses the allocation's task count
+unless `-n` selects another count that fits. Standalone `mslotd srun -n N` runs N tasks.
+Standard input is broadcast to every `mslotd srun` task by default (`--input=all`).
+Use `--input=none` for no input, or `--input=0` for rank zero only. Background
+clients wait for foreground ownership before reading terminal input.
+
+`#SBATCH` header lines use the same options and parser as `mslotd sbatch`, including
+`-c2`, `-n2`, `-t1`, `-Jtrain`, and `--open-mode=append`. For example,
+`#SBATCH -J "日本 語"` and `#SBATCH -o "file with spaces"` preserve quoted values.
+Shell word quoting and escaping apply, without variable or command expansion.
+Header syntax errors identify the script, line, and option; value validation errors name the option. Unknown Slurm options are rejected.
+`--parsable` and `--wait` also work in headers; `--wrap` requires the CLI and
+cannot be combined with a script. Use `--help` on the CLI.
+CLI options override `SBATCH_*` environment
+values, which override headers. Repeated header options use the last value.
+For flag environment inputs, an empty value, `yes`, or a nonzero number enables
+the flag. `SBATCH_EXCLUSIVE` accepts an empty value; policy strings and boolean
+strings are rejected.
+
+Every top-level `mslotd sbatch`, `mslotd srun`, and `mslotd salloc` needs a positive `-t` planned
+duration. It helps scheduling and start estimates; **it does not terminate the
+job when time expires**. Seconds in `-t` round up to whole minutes, as in Slurm.
+Use `mslotd scancel` to stop a job. Steps inside an allocation
+may omit `-t`. Inner `mslotd srun -n K` starts K tasks when their CPU request fits the allocation;
+without `-n`, it uses the allocation's task count. `-c` selects CPUs per task.
+By default, a step uses all allocation CPUs, and another step waits for them.
+`--exact` (also implied by `-c`) uses only N × C CPUs, allowing steps to run
+concurrently when they fit. `--overlap` shares resources with other steps.
+Waiting steps can be interrupted or cancelled. Step `--mem` and `-G` overrides
+remain unsupported; memory and GPUs otherwise inherit from the allocation.
+
+```sh
+mslotd squeue
+mslotd squeue --start
+mslotd sacct -j 42
+mslotd sinfo
+mslotd scontrol show job 42
+mslotd scontrol hold 42
+mslotd scontrol release 42
+mslotd scontrol update JobId=42 TimeLimit=00:30:00
+mslotd scancel 42
+```
+
+Task process creation errors, such as a vanished working directory, appear as
+`LaunchFailed` with the cause in `mslotd scontrol show job` and the `mslotd sacct` Reason field. Interactive clients also print the cause to stderr.
+`KeeperLost` identifies supervisor loss instead. A client stopped with `SIGSTOP` while its job is
+starting is cancelled as `ClientStopped` and exits with that message after `SIGCONT`; Ctrl-Z keeps
+its existing suspend/resume behavior. `KeeperLostOrphansUnconfirmed` means the job
+lost both supervisors and recovery could not prove that every descendant is gone. The job's
+reason in `mslotd scontrol show job`, `mslotd sacct -o Reason`, and `mslotd squeue -O Reason` (or `-o '%r'`)
+shows it; the surviving processes are reported but never killed by identity guesswork.
+
+Interactive commands support Ctrl-C, Ctrl-Z, `bg`, and `fg`. `mslotd salloc` starts
+the user's registered default shell when no command is supplied. Exit that shell to release the allocation
+and collect its remaining children. A client waiting for initial submission fails
+after three seconds if the daemon is unavailable; an accepted job can reconnect
+after a daemon restart.
+
+### Arrays and job IDs
+
+```sh
+array=$(mslotd sbatch -t 5 --parsable --array 0-9%2 --wrap 'echo task=$SLURM_ARRAY_TASK_ID')
+mslotd sbatch -t 1 --dependency=afterok:$array --wrap 'echo array complete'
+mslotd scontrol show job 460_5
+mslotd scontrol hold 460
+mslotd scontrol release 460
+mslotd scontrol update JobId=460 TimeLimit=10
+mslotd sacct -j 460_5
+mslotd scancel 460_5
+mslotd scancel 460
+```
+
+Replace example IDs with your submission's ID. `<array>_<index>` selects one
+array element. The bare array ID selects the whole array in `mslotd scancel`,
+`mslotd scontrol show|hold|release|update`, `mslotd sacct -j`, and `mslotd squeue -j`.
+`mslotd squeue` shows active jobs by default. `--all` includes all partitions, not
+finished jobs. Use `--states=all` for all retained states or `mslotd sacct -j ID` for
+history. Without `-j`, `mslotd sacct` defaults to jobs in today's time window. `mslotd scontrol show` also includes finished elements.
+`<parent>.<step>` identifies an allocation step.
+
+Array concurrency limits such as `%2` must be positive; `%0` is rejected.
+Dependencies on a bare array ID cover every element. `afterok` requires all to
+succeed, `afterany` all to finish, `afternotok` all to finish with a failure,
+and `after` all to start (cancellation also satisfies `after`). A reference such
+as `afterok:460_5` selects one element.
+
+Whole-array control operations report how many elements they skip.
+If hold, release, or a pending-only update skips elements, the command returns
+an error after changing the eligible elements. Hold, release, and updates to JobName, Partition, or Priority apply
+only to pending elements. Cancellation and TimeLimit updates apply to unfinished
+elements. If none qualify, the command fails. A single job or explicit element
+keeps the usual error behavior. Whole-array cancellation starts with unstarted
+elements, in reverse ID order. All changes finish before output is written, so a
+closed output pipe does not interrupt the operation.
+
+### Begin times
+
+`--begin` accepts `YYYY-MM-DD`, `YYYY-MM-DDTHH:MM:SS`, or
+`YYYY-MM-DD HH:MM:SS`, interpreted in the client's local timezone. Displays use
+local time too; `TZ` can override the timezone for a client. Daylight-saving
+ambiguities follow the system's `mktime` behavior.
+
+`--begin=now+N` uses seconds by default. Units are `seconds`, `minutes`,
+`hours`, `days`, and `weeks`; singular names also work. For example,
+`--begin=now+60` delays one minute and `--begin=now+1hour` delays one hour.
+Other Slurm time expressions that are not implemented return errors.
+
+## Options
+
+Shared resource options for `mslotd sbatch`, `mslotd srun`, and `mslotd salloc`:
+
+| Option | Meaning |
+| --- | --- |
+| `-J`, `--job-name` | Job name |
+| `-p`, `--partition` | Configured partition |
+| `-c`, `--cpus-per-task` | Declared CPUs per task |
+| `-n`, `--ntasks` | Task count for the allocation or `mslotd srun` step |
+| `--mem` | Total declared memory, such as `512M` or `8G` |
+| `-t`, `--time` | Planned duration; not an execution deadline |
+| `-G`, `--gpus` | Total GPU slots; does not select a partition |
+| `-D`, `--chdir` | Working directory |
+| `-C`, `--constraint` | Required configured features |
+
+Selecting `-p gpu` does not request a GPU. Use `-p gpu -G 1` to request one.
+`-G` does not change the configured default partition. GPU slots select
+`CUDA_VISIBLE_DEVICES`; they do not cap device memory or computation.
+
+Batch options:
+
+| Option | Meaning |
+| --- | --- |
+| `--wrap COMMAND` | Inline shell command instead of a script file |
+| `-o`, `--output` | Output file pattern; default `slurm-%j.out` |
+| `-e`, `--error` | Separate stderr file; otherwise shares the output file |
+| `--open-mode append\|truncate` | Output file mode |
+| `-a`, `--array` | Index set or range, with optional `%K` concurrency limit |
+| `-d`, `--dependency` | Dependency expression, such as `afterok:42` or `afterok:460_5` |
+| `--begin` | Earliest eligibility time in local time or relative to now |
+| `--exclusive` | Reserve all CPUs and, in a GPU partition, all GPUs |
+| `--requeue`, `--no-requeue` | Enable or disable requeue after execution is lost (KeeperLost); nonzero exits are not retried |
+| `--export` | Environment selection or assignments; named lists retain HOME/PATH and supply missing USER/LOGNAME from passwd |
+| `--export-file` | Read environment assignments from a file |
+| `--parsable` | Print only the submission ID |
+| `-W`, `--wait` | Wait for the submission to finish |
+
+Foreground options:
+
+| Option | Commands | Meaning |
+| --- | --- | --- |
+| `-i`, `--input` | `mslotd srun` | `all` (default), `0` (rank zero), or `none` |
+| `-o`, `--output` | `mslotd srun` | Redirect stdout |
+| `-e`, `--error` | `mslotd srun` | Redirect stderr |
+| `-l`, `--label` | `mslotd srun` | Prefix each output line with its rank |
+| `-u`, `--unbuffered` | `mslotd srun` | Requires one task on an inherited terminal |
+| `--exact`, `--overlap` | `mslotd srun` | Use the requested CPU share, or share resources without waiting for other steps |
+| `--pty` | `mslotd srun` | Runs task zero on an inherited terminal; one task only |
+
+Query and control options:
+
+| Command | Options |
+| --- | --- |
+| `mslotd squeue` | `--all`, `-t` states, `-j` jobs, `-u` user, `-p` partition, `-o` percent format, `-O` named fields, `-S` sort, `-l`, `--start`, `--array`, `-h`/`--noheader` |
+| `mslotd sacct` | `-j` jobs, `-s` states, `-S` start time, `-E` end time, `-u` user, `-r` partition, `-o` fields, `-p`/`-P` pipe-delimited output, `-X` allocations only, `-n` no header |
+| `mslotd sinfo` | `-p` partition, `-N` node view, `-l`, `-o` percent format, `-O` named fields, `-h`/`--noheader`, `-R` failure reasons |
+| `mslotd scancel` | Multiple IDs; `-s SIGNAL` signals tasks/steps, `-b` selects only the batch shell, `-f` includes the shell and children |
+| `mslotd scontrol update JobId=ID` | `JobName=...`, `Partition=...`, `TimeLimit=...`, `Priority=...` |
+
+`JobName` and `Partition` updates require pending jobs. `TimeLimit` can change
+before a job is terminal. The scheduler uses priority order with EASY backfill;
+`--start` gives an estimate when one is available.
+
+On Linux, `mslotd service start` installs the daemon under a delegated cgroup. A job's
+cgroup is killed during recovery even when both supervisors are lost, so detached
+descendants are collected. An interactive `srun` or `salloc` from a login session moves
+its keeper into the job cgroup through the user manager; when neither a direct move nor
+that is possible, the job still runs, its client prints a warning, and a supervisor loss
+reports `KeeperLostOrphansUnconfirmed` instead. A manually started daemon has no
+delegation and reports `KeeperLostOrphansUnconfirmed` as well. The cgroup is used only to
+track processes; no CPU, memory, or GPU limit is written.
+
+`--requeue` defaults off. It requeues only after KeeperLost cleanup,
+including recovery of lost execution after a restart. After five automatic
+requeues, a further loss holds the job with `JobHeldAdmin`. Inspect the cause,
+then use `mslotd scontrol release ID` to allow another attempt. `--no-requeue` disables
+this behavior; the last explicit choice wins. Normal command failure is terminal.
+
+For explicit signals, a batch without `mslotd srun` steps receives nothing by default.
+Use `mslotd scancel -b -s USR1 ID` for its script shell or `-f` for its children too.
+An explicit `ID.step` signals that step. `mslotd scancel -s KILL ID` signals active
+steps; use `mslotd scancel ID` to cancel and release the whole allocation.
+
+## Configuration
+
+Optional settings live in `~/.config/mslotd/mslotd.env`; no configuration file is required.
+
+```sh
+mslotd config
+mslotd config set MSLOTD_CPU_COUNT=8
+mslotd config unset MSLOTD_CPU_COUNT
+```
+
+`mslotd config` shows the configuration file and the values the running daemon uses. `mslotd config set` validates one setting, writes it, and restarts a registered service; `MSLOTD_ROOT` cannot be changed this way.
+
+The machine totals are a scheduling budget, not a limit. By default the daemon
+uses this machine's CPU count, memory, and NVIDIA GPU count, and it does not
+count what your other programs use. To keep room for your own work, set smaller
+totals.
+
+| Variable | Meaning |
+| --- | --- |
+| `MSLOTD_ROOT` | Private runtime directory; default `~/.local/share/mslotd` |
+| `MSLOTD_CPU_COUNT` | CPUs that running jobs may declare in total; default: this machine's CPU count |
+| `MSLOTD_MEMORY_MB` | Memory in MiB that running jobs may declare in total; default: this machine's memory |
+| `MSLOTD_GPU_COUNT`, `MSLOTD_GPU_MODEL` | GPU slots and optional model name; default: GPUs that `nvidia-smi` reports |
+| `MSLOTD_NODE_NAME` | Node name; defaults to the OS hostname |
+| `MSLOTD_CPU_PARTITIONS`, `MSLOTD_GPU_PARTITIONS` | Comma-separated partition names |
+| `MSLOTD_FEATURES` | Additional features available in every partition |
+| `MSLOTD_NOTIFY_CMD` | Shell command invoked when a top-level job finishes |
+
+## Uninstall
+
+```sh
+mslotd uninstall
+```
+
+`mslotd uninstall` asks before cancelling unfinished jobs (`--yes` skips the question), removes the login registration, and deletes the binary. Job history and configuration are kept; add `--purge` to delete them too:
+
+```sh
+mslotd uninstall --purge
+```
+
+## Known bugs
+
+See [the issue list](https://github.com/yor-dev/mslotd/issues).
