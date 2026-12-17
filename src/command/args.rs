@@ -122,7 +122,12 @@ pub struct ResourceArgs {
     pub(crate) job_name: Option<String>,
     #[arg(long, short = 'p')]
     pub(crate) partition: Option<String>,
-    #[arg(long, short = 'c', help = "CPUs per task, in increments of 0.001")]
+    #[arg(
+        long,
+        short = 'c',
+        value_name = "CPUS",
+        help = "CPUs per task (e.g. 0.5, 1, 1.5)"
+    )]
     pub(crate) cpus_per_task: Option<Cpu>,
     #[arg(long, short = 'n')]
     pub(crate) ntasks: Option<u32>,
