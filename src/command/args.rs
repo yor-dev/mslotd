@@ -61,22 +61,31 @@ pub struct Cli {
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum Commands {
+    #[command(about = "Run the scheduler in the foreground")]
     Daemon,
     #[command(about = "Manage the login service")]
     Service(ServiceArgs),
     #[command(about = "Update the binary from GitHub and restart the service")]
     Update,
-    #[command(about = "Show or change settings in the configuration file")]
+    #[command(about = "Show active settings or edit the configuration file")]
     Config(ConfigArgs),
     #[command(about = "Cancel jobs, remove the service, and delete the binary")]
     Uninstall(UninstallArgs),
+    #[command(about = "Submit a batch script or shell command")]
     Sbatch(SbatchArgs),
+    #[command(about = "Run tasks in the foreground or inside an allocation")]
     Srun(SrunArgs),
+    #[command(about = "Reserve resources for a command or interactive shell")]
     Salloc(SallocArgs),
+    #[command(about = "Inspect, hold, release, or update a job")]
     Scontrol(ScontrolArgs),
+    #[command(about = "List queued and running jobs")]
     Squeue(SqueueArgs),
+    #[command(about = "Show job history, exit codes, and resource usage")]
     Sacct(SacctArgs),
+    #[command(about = "Cancel jobs or send a signal")]
     Scancel(ScancelArgs),
+    #[command(about = "Show partition status and available resources")]
     Sinfo(SinfoArgs),
 }
 
@@ -90,7 +99,7 @@ pub struct ServiceArgs {
 pub(crate) enum ServiceAction {
     #[command(about = "Register and start the service")]
     Start,
-    #[command(about = "Stop the service and remove its registration; running jobs are not stopped")]
+    #[command(about = "Unregister and stop the service while keeping jobs running")]
     Stop,
 }
 
@@ -103,9 +112,15 @@ pub struct ConfigArgs {
 #[derive(Debug, Subcommand)]
 pub(crate) enum ConfigAction {
     #[command(about = "Validate NAME=VALUE and write it to the configuration file")]
-    Set { entry: String },
+    Set {
+        /// Setting and value (e.g. MSLOTD_CPU_COUNT=4)
+        entry: String,
+    },
     #[command(about = "Remove the NAME=... line from the configuration file")]
-    Unset { name: String },
+    Unset {
+        /// Setting to remove (e.g. MSLOTD_CPU_COUNT)
+        name: String,
+    },
 }
 
 #[derive(Debug, Args)]
@@ -118,8 +133,10 @@ pub struct UninstallArgs {
 
 #[derive(Debug, Args)]
 pub struct ResourceArgs {
+    /// Name the job
     #[arg(long, short = 'J')]
     pub(crate) job_name: Option<String>,
+    /// Select a partition (e.g. cpu or gpu)
     #[arg(long, short = 'p')]
     pub(crate) partition: Option<String>,
     #[arg(
@@ -129,16 +146,22 @@ pub struct ResourceArgs {
         help = "CPUs per task (e.g. 0.5, 1, 1.5)"
     )]
     pub(crate) cpus_per_task: Option<Cpu>,
+    /// Number of tasks to reserve or run
     #[arg(long, short = 'n')]
     pub(crate) ntasks: Option<u32>,
+    /// Total memory for the job (e.g. 512M or 4G)
     #[arg(long)]
     pub(crate) mem: Option<String>,
+    /// Planned duration, required for top-level jobs (e.g. 30 or 01:00:00)
     #[arg(long, short = 't')]
     pub(crate) time: Option<String>,
+    /// Total GPUs to reserve in a GPU partition
     #[arg(long, short = 'G')]
     pub(crate) gpus: Option<u32>,
+    /// Run the job in this directory
     #[arg(long, short = 'D')]
     pub(crate) chdir: Option<PathBuf>,
+    /// Require node features (e.g. 'cpu&avx2')
     #[arg(long, short = 'C')]
     pub(crate) constraint: Option<String>,
 }
@@ -240,57 +263,79 @@ impl ResourceArgs {
 pub struct SbatchArgs {
     #[arg(skip)]
     pub(crate) cli_args: Vec<std::ffi::OsString>,
+    /// Batch script with a shebang, unless using --wrap
     #[arg(required_unless_present = "wrap", conflicts_with = "wrap")]
     pub(crate) script: Option<PathBuf>,
+    /// Arguments passed to the script
     #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
     pub(crate) script_args: Vec<String>,
+    /// Submit a shell command instead of a script file
     #[arg(long)]
     pub(crate) wrap: Option<String>,
     #[command(flatten)]
     pub(crate) resources: ResourceArgs,
+    /// Output file pattern (default slurm-%j.out)
     #[arg(long, short = 'o')]
     pub(crate) output: Option<PathBuf>,
+    /// Write stderr separately (default uses the stdout file)
     #[arg(long, short = 'e')]
     pub(crate) error: Option<PathBuf>,
+    /// Export ALL, NIL, or a list of names and assignments
     #[arg(long)]
     pub(crate) export: Option<String>,
+    /// Read NUL-terminated NAME=VALUE entries from a file
     #[arg(long = "export-file")]
     pub(crate) export_file: Option<PathBuf>,
+    /// Open output files in append or truncate mode (default truncate)
     #[arg(long = "open-mode")]
     pub(crate) open_mode: Option<String>,
+    /// Earliest start time (e.g. now+30minutes)
     #[arg(long)]
     pub(crate) begin: Option<String>,
+    /// Reserve all CPUs and, in a GPU partition, all GPUs
     #[arg(long)]
     pub(crate) exclusive: bool,
+    /// Retry if the job loses its supervising process
     #[arg(long, overrides_with = "no_requeue")]
     pub(crate) requeue: bool,
+    /// Disable automatic retries (default)
     #[arg(long, overrides_with = "requeue")]
     pub(crate) no_requeue: bool,
+    /// Wait for a job condition (e.g. afterok:42)
     #[arg(long, short = 'd')]
     pub(crate) dependency: Option<String>,
+    /// Run an index range with an optional concurrency limit (e.g. 0-9%2)
     #[arg(long, short = 'a')]
     pub(crate) array: Option<String>,
+    /// Print only the submission ID
     #[arg(long)]
     pub(crate) parsable: bool,
+    /// Wait for the submission to finish
     #[arg(long, short = 'W')]
     pub(crate) wait: bool,
 }
 
 #[derive(Debug, Args)]
 pub struct ScontrolArgs {
+    /// Operation to perform (show, hold, release, update)
     pub(crate) action: String,
+    /// Use show job ID, hold ID, release ID, or update JobId=ID FIELD=VALUE
     #[arg(required = true, num_args = 1.., allow_hyphen_values = true)]
     pub(crate) arguments: Vec<String>,
 }
 
 #[derive(Debug, Args)]
 pub struct ScancelArgs {
+    /// With --signal, target only the batch shell
     #[arg(long, short = 'b')]
     pub(crate) batch: bool,
+    /// With --signal, include the batch job and its steps
     #[arg(long, short = 'f')]
     pub(crate) full: bool,
+    /// Send a signal instead of cancelling (e.g. USR1)
     #[arg(long, short = 's')]
     pub(crate) signal: Option<String>,
+    /// Job, array element, or step IDs (e.g. 42, 42_3, 42.0)
     #[arg(required = true, num_args = 1..)]
     pub(crate) job_ids: Vec<String>,
 }
@@ -298,82 +343,116 @@ pub struct ScancelArgs {
 #[derive(Debug, Args)]
 #[command(disable_help_flag = true)]
 pub struct SqueueArgs {
+    /// Filter by comma-separated job names
     #[arg(long = "name", short = 'n', value_delimiter = ',')]
     pub(crate) names: Option<Vec<String>>,
+    /// Print help
     #[arg(long, action = clap::ArgAction::Help)]
     help: Option<bool>,
+    /// Include all partitions (already visible by default)
     #[arg(long, short = 'a')]
     pub(crate) all: bool,
+    /// Filter by job states (e.g. PD,R or all)
     #[arg(short = 't', long, value_delimiter = ',')]
     pub(crate) states: Option<Vec<String>>,
+    /// Filter by comma-separated job IDs
     #[arg(short = 'j', long = "jobs", value_delimiter = ',')]
     pub(crate) jobs: Option<Vec<String>>,
+    /// Filter by user name or the current UID
     #[arg(short = 'u', long = "user")]
     pub(crate) user: Option<String>,
+    /// Filter by comma-separated partition names
     #[arg(short = 'p', long = "partition", value_delimiter = ',')]
     pub(crate) partitions: Option<Vec<String>>,
+    /// Choose columns with percent codes (e.g. "%i %t %C")
     #[arg(short = 'o', long = "format")]
     pub(crate) format: Option<String>,
+    /// Select columns by name, separated by commas
     #[arg(short = 'O', long = "Format", conflicts_with = "format")]
     pub(crate) named_format: Option<String>,
+    /// Sort by comma-separated keys (default P,t,-p)
     #[arg(short = 'S', long = "sort")]
     pub(crate) sort: Option<String>,
+    /// Show additional columns
     #[arg(short = 'l', long = "long")]
     pub(crate) long: bool,
+    /// Show estimated start times for pending jobs
     #[arg(long)]
     pub(crate) start: bool,
+    /// Show each array element on its own line
     #[arg(long, short = 'r')]
     pub(crate) array: bool,
+    /// Omit the column headings
     #[arg(long = "noheader", short = 'h')]
     pub(crate) noheader: bool,
 }
 
 #[derive(Debug, Args)]
 pub struct SacctArgs {
+    /// Show allocations without individual steps
     #[arg(short = 'X', long = "allocations")]
     pub(crate) allocations: bool,
+    /// Filter by comma-separated job IDs
     #[arg(short = 'j', long = "jobs", value_delimiter = ',')]
     pub(crate) jobs: Option<Vec<String>>,
+    /// Filter by comma-separated job states
     #[arg(short = 's', long = "state", value_delimiter = ',')]
     pub(crate) states: Option<Vec<String>>,
+    /// Start of the accounting window
     #[arg(short = 'S', long = "starttime")]
     pub(crate) start_time: Option<String>,
+    /// End of the accounting window
     #[arg(short = 'E', long = "endtime")]
     pub(crate) end_time: Option<String>,
+    /// Filter by user name or the current UID
     #[arg(short = 'u', long = "user")]
     pub(crate) user: Option<String>,
+    /// Filter by comma-separated partition names
     #[arg(short = 'r', long = "partition", value_delimiter = ',')]
     pub(crate) partitions: Option<Vec<String>>,
+    /// Select fields (e.g. JobID,State,MaxRSS)
     #[arg(short = 'o', long = "format")]
     pub(crate) format: Option<String>,
+    /// Separate fields with | and include a trailing |
     #[arg(short = 'p', long = "parsable")]
     pub(crate) parsable: bool,
+    /// Separate fields with | and omit the trailing |
     #[arg(short = 'P', long = "parsable2")]
     pub(crate) parsable2: bool,
+    /// Omit the column headings
     #[arg(short = 'n', long = "noheader")]
     pub(crate) noheader: bool,
 }
 
 #[derive(Debug, Args)]
 pub struct SrunArgs {
+    /// Reserve only the requested CPUs for this step
     #[arg(long)]
     pub(crate) exact: bool,
+    /// Allow this step to share resources with other steps
     #[arg(long)]
     pub(crate) overlap: bool,
+    /// Send stdin to all tasks (default), rank 0, or none
     #[arg(long, short = 'i')]
     pub(crate) input: Option<String>,
     #[command(flatten)]
     pub(crate) resources: ResourceArgs,
+    /// Write stdout to a file
     #[arg(long, short = 'o')]
     pub(crate) output: Option<PathBuf>,
+    /// Write stderr to a file
     #[arg(long, short = 'e')]
     pub(crate) error: Option<PathBuf>,
+    /// Run a single task on the inherited terminal
     #[arg(long)]
     pub(crate) pty: bool,
+    /// Prefix output lines with the task rank
     #[arg(long, short = 'l')]
     pub(crate) label: bool,
+    /// Use the inherited terminal for unbuffered output (one task)
     #[arg(long, short = 'u')]
     pub(crate) unbuffered: bool,
+    /// Program to run and its arguments
     #[arg(required = true, num_args = 1.., trailing_var_arg = true)]
     pub(crate) command: Vec<String>,
 }
@@ -382,6 +461,7 @@ pub struct SrunArgs {
 pub struct SallocArgs {
     #[command(flatten)]
     pub(crate) resources: ResourceArgs,
+    /// Program and arguments (defaults to your shell)
     #[arg(num_args = 0.., trailing_var_arg = true)]
     pub(crate) command: Vec<String>,
 }
@@ -389,20 +469,28 @@ pub struct SallocArgs {
 #[derive(Debug, Args)]
 #[command(disable_help_flag = true)]
 pub struct SinfoArgs {
+    /// Show why the node is unavailable
     #[arg(short = 'R', long = "list-reasons")]
     pub(crate) reasons: bool,
+    /// Print help
     #[arg(long, action = clap::ArgAction::Help)]
     help: Option<bool>,
+    /// Filter by comma-separated partition names
     #[arg(short = 'p', long = "partition", value_delimiter = ',')]
     pub(crate) partitions: Option<Vec<String>>,
+    /// Show the node first in the default output
     #[arg(short = 'N', long = "Node")]
     pub(crate) node: bool,
+    /// Show additional columns
     #[arg(short = 'l', long = "long")]
     pub(crate) long: bool,
+    /// Choose columns with percent codes (e.g. "%P %c %m")
     #[arg(short = 'o', long = "format")]
     pub(crate) format: Option<String>,
+    /// Select columns by name, separated by commas
     #[arg(short = 'O', long = "Format", conflicts_with = "format")]
     pub(crate) named_format: Option<String>,
+    /// Omit the column headings
     #[arg(long = "noheader", short = 'h')]
     pub(crate) noheader: bool,
 }

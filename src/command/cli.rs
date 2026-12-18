@@ -169,6 +169,25 @@ mod tests {
     use crate::util::time::parse_time_filter;
 
     #[test]
+    fn commands_and_arguments_have_help() {
+        fn check(command: &clap::Command) {
+            let name = command.get_name();
+            assert!(command.get_about().is_some(), "{name} has no description");
+            for arg in command.get_arguments() {
+                assert!(
+                    arg.get_help().is_some(),
+                    "{name} {} has no help",
+                    arg.get_id()
+                );
+            }
+            for subcommand in command.get_subcommands() {
+                check(subcommand);
+            }
+        }
+        check(&Cli::command());
+    }
+
+    #[test]
     fn phase0_supported_commands_are_explicitly_fixed() {
         let command = Cli::command();
         let names = command
