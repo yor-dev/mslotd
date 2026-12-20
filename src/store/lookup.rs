@@ -14,7 +14,7 @@ impl Store {
                  WHERE id = ?1"
                 ),
                 [job_id],
-                map_job,
+                map_job(self.config()),
             )
             .optional()
             .map_err(Into::into)

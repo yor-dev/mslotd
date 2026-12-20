@@ -10,6 +10,7 @@ use super::{Store, default_output_pattern};
 
 impl Store {
     pub fn create_job(&self, request: SubmitRequest) -> Result<i64> {
+        crate::model::job::validate_nice(request.nice)?;
         if request.array_spec.is_some() {
             return self.create_array_jobs(request);
         }
@@ -39,16 +40,17 @@ impl Store {
         let user_name = request.user_name.clone();
         self.conn.execute(
             "INSERT INTO jobs (
-                parent_job_id, step_id, held, priority, name, user_name, state, partition, command, cwd, requested_cpus, requested_memory_mb,
+                parent_job_id, step_id, held, nice, name, user_name, state, partition, command, cwd, requested_cpus, requested_memory_mb,
                 requested_tasks, requested_gpus, allocation_only, dependency,
                 array_job_id, array_task_id, array_task_count, array_task_limit, submit_time,
-                state_reason, time_limit_secs, begin_time, exclusive, export_env, open_mode, [constraint], requeue, requeue_count, process_context
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31)",
+                state_reason, time_limit_secs, begin_time, exclusive, export_env, open_mode, [constraint], requeue, requeue_count, process_context, submit_seq
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31,
+                COALESCE((SELECT submit_seq FROM jobs WHERE parent_job_id IS NULL ORDER BY id DESC LIMIT 1), 0) + ?32)",
             params![
                 Option::<i64>::None,
                 Option::<i64>::None,
                 false,
-                0i32,
+                request.nice,
                 &resolved_name,
                 user_name,
                 JobState::Pending.as_str(),
@@ -79,6 +81,7 @@ impl Store {
                 request.requeue,
                 0i64,
                 request.process_context.as_ref().map(serde_json::to_string).transpose()?,
+                array_job_id.is_none(),
             ],
         )?;
 

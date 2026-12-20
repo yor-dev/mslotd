@@ -6,10 +6,14 @@ use crate::app::error::Result;
 use crate::model::job::JobState;
 use crate::runtime::backfill::PlanningRow;
 
-const PENDING_COLUMNS: &str = "id, requested_cpus, requested_tasks, requested_memory_mb, requested_gpus, time_limit_secs, exclusive, array_job_id, array_task_limit, priority, submit_time, held, begin_time, dependency, CASE WHEN dependency LIKE '%singleton%' THEN name ELSE '' END, CASE WHEN dependency LIKE '%singleton%' THEN user_name ELSE '' END, EXISTS(SELECT 1 FROM client_suspensions s WHERE s.job_id=jobs.id), partition";
+const PENDING_COLUMNS: &str = "id, requested_cpus, requested_tasks, requested_memory_mb, requested_gpus, time_limit_secs, exclusive, array_job_id, array_task_limit, priority, submit_time, held, begin_time, dependency, CASE WHEN dependency LIKE '%singleton%' THEN name ELSE '' END, CASE WHEN dependency LIKE '%singleton%' THEN user_name ELSE '' END, EXISTS(SELECT 1 FROM client_suspensions s WHERE s.job_id=jobs.id), partition, nice, submit_seq, saved_priority";
 #[cfg(test)]
 thread_local! {static ROWS:std::cell::Cell<usize>=const {std::cell::Cell::new(0)};}
-fn map_pending(r: &rusqlite::Row<'_>) -> rusqlite::Result<PlanningRow> {
+fn map_pending(
+    config: &crate::app::config::AppConfig,
+    now: i64,
+    r: &rusqlite::Row<'_>,
+) -> rusqlite::Result<PlanningRow> {
     #[cfg(test)]
     ROWS.with(|rows| rows.set(rows.get() + 1));
     Ok(PlanningRow {
@@ -22,7 +26,7 @@ fn map_pending(r: &rusqlite::Row<'_>) -> rusqlite::Result<PlanningRow> {
         exclusive: r.get(6)?,
         array_job_id: r.get(7)?,
         array_task_limit: r.get(8)?,
-        priority: r.get(9)?,
+        priority: super::row::priority(r, config, now)?,
         submit_time: r.get(10)?,
         held: r.get(11)?,
         begin_time: r.get(12)?,
@@ -40,7 +44,8 @@ impl ReadView<'_> {
     }
     pub(crate) fn next_pending_jobs(&self) -> Result<Vec<PlanningRow>> {
         let mut statement=self.conn.prepare(&format!("SELECT {PENDING_COLUMNS} FROM jobs WHERE state='PENDING' AND parent_job_id IS NULL ORDER BY id"))?;
-        let rows = statement.query_map([], map_pending)?;
+        let now = crate::util::time::now_ts();
+        let rows = statement.query_map([], |r| map_pending(self.config(), now, r))?;
         Ok(super::support::order_pending_jobs(
             rows.collect::<std::result::Result<_, _>>()?,
         ))

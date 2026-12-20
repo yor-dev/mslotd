@@ -10,7 +10,7 @@ pub(crate) struct PlanningRow {
     pub exclusive: bool,
     pub array_job_id: Option<i64>,
     pub array_task_limit: Option<u32>,
-    pub priority: i32,
+    pub priority: u32,
     pub submit_time: i64,
     pub held: bool,
     pub client_suspended: bool,

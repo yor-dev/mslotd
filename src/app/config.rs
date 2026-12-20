@@ -52,6 +52,8 @@ impl RuntimePaths {
 pub struct AppConfig {
     #[serde(flatten)]
     pub paths: RuntimePaths,
+    #[serde(default)]
+    pub priority: super::priority::Priority,
     pub hostname: String,
     pub node_hostname: String,
     pub unavailable_reason: Option<String>,
@@ -172,6 +174,15 @@ impl AppConfig {
                 .push("MSLOTD_FEATURES contains an invalid feature name".into());
         }
         let default_partition = cpu_partitions[0].clone();
+        let mut priority = super::priority::Priority::default();
+        for &key in CONFIG_KEYS {
+            if key.starts_with("MSLOTD_PRIORITY_")
+                && let Some(value) = settings.value(key)
+                && let Err(error) = priority.set(key, &value)
+            {
+                settings.errors.push(error.to_string());
+            }
+        }
         let unavailable_reason = (!settings.errors.is_empty()).then(|| {
             format!(
                 "{}; fix the configuration or detection failure and restart mslotd daemon",
@@ -180,6 +191,7 @@ impl AppConfig {
         });
         Ok(Self {
             paths,
+            priority,
             hostname,
             node_hostname,
             unavailable_reason,
@@ -360,6 +372,9 @@ pub(crate) fn validate_setting(name: &str, value: &str) -> Result<()> {
     validate_setting_name(name)?;
     let fail = |reason: &str| Err::<(), _>(format!("MSLOTD setting {name}: {reason}").into());
     match name {
+        key if key.starts_with("MSLOTD_PRIORITY_") => {
+            return super::priority::Priority::default().set(key, value);
+        }
         "MSLOTD_CPU_COUNT" => {
             let parsed: u32 = value
                 .parse()
@@ -426,16 +441,7 @@ pub(crate) fn validate_setting(name: &str, value: &str) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn write_setting(
-    path: &std::path::Path,
-    name: &str,
-    value: Option<&str>,
-) -> Result<bool> {
-    let existing = match fs::read_to_string(path) {
-        Ok(content) => content,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(error) => return Err(error.into()),
-    };
+pub(crate) fn edited_setting(existing: &str, name: &str, value: Option<&str>) -> Option<String> {
     let mut lines = existing.lines().map(str::to_string).collect::<Vec<_>>();
     let matching = lines
         .iter()
@@ -453,7 +459,7 @@ pub(crate) fn write_setting(
                 .as_deref()
                 == Some(value)
             {
-                return Ok(false);
+                return None;
             }
             if let Some(&index) = matching.last() {
                 lines[index] = format!("{name}={value}");
@@ -466,7 +472,7 @@ pub(crate) fn write_setting(
         }
         None => {
             if matching.is_empty() {
-                return Ok(false);
+                return None;
             }
             for &index in matching.iter().rev() {
                 lines.remove(index);
@@ -477,11 +483,7 @@ pub(crate) fn write_setting(
     if !content.is_empty() {
         content.push('\n');
     }
-    if content == existing {
-        return Ok(false);
-    }
-    crate::util::write_atomic(path, &content)?;
-    Ok(true)
+    Some(content)
 }
 
 fn line_value(line: &str) -> Option<String> {
@@ -595,6 +597,13 @@ fn normalize_gpu_name(value: &str) -> String {
 
 const CONFIG_KEYS: &[&str] = &[
     "MSLOTD_ROOT",
+    "MSLOTD_PRIORITY_TYPE",
+    "MSLOTD_PRIORITY_MAX_AGE",
+    "MSLOTD_PRIORITY_WEIGHT_AGE",
+    "MSLOTD_PRIORITY_WEIGHT_FAIRSHARE",
+    "MSLOTD_PRIORITY_WEIGHT_JOB_SIZE",
+    "MSLOTD_PRIORITY_WEIGHT_PARTITION",
+    "MSLOTD_PRIORITY_WEIGHT_QOS",
     "MSLOTD_CPU_COUNT",
     "MSLOTD_MEMORY_MB",
     "MSLOTD_GPU_COUNT",

@@ -18,6 +18,7 @@ pub(crate) fn run_salloc(config: AppConfig, args: SallocArgs) -> Result<()> {
         interactive::command_basename(command.first().map(String::as_str).unwrap_or("salloc"));
 
     let request = SubmitRequest {
+        nice: 0,
         process_context: Some(crate::model::process_context::ProcessContext::capture()?),
         step: Default::default(),
         name: resolved.job_name.or_else(|| Some("interactive".into())),

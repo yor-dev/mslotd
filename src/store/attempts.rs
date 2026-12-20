@@ -134,6 +134,21 @@ impl Store {
         Ok(id)
     }
 
+    pub(super) fn priority_snapshot(&self, id: i64, now: i64) -> Result<Option<u32>> {
+        use rusqlite::OptionalExtension;
+
+        let mut query = self.conn.prepare_cached(
+            "SELECT saved_priority,held,priority,nice,submit_seq,
+                    COALESCE(start_time,end_time,?2),submit_time,begin_time,requested_cpus,requested_tasks
+             FROM jobs WHERE id=?1"
+        )?;
+        Ok(query
+            .query_row((id, now), |row| {
+                super::row::priority(row, &self.config, row.get(5)?)
+            })
+            .optional()?)
+    }
+
     pub(crate) fn save_attempt(&self, attempt: &Attempt) -> Result<()> {
         let transaction = self.conn.unchecked_transaction()?;
         transaction.execute(
@@ -205,7 +220,13 @@ impl Store {
             attempt.phase,
             Phase::Starting { .. } | Phase::Running { .. }
         );
-        transaction.execute("UPDATE jobs SET state=?1,
+        let now = now_ts();
+        let saved_priority = if state == "PENDING" {
+            None
+        } else {
+            self.priority_snapshot(attempt.id.job, now)?
+        };
+        transaction.execute("UPDATE jobs SET state=?1, saved_priority=?15,
             state_reason=CASE WHEN ?1='PENDING' AND ?7>?14 AND requeue_count<?7 THEN 'JobHeldAdmin' WHEN ?1='PENDING' AND held=1 AND state_reason='JobHeldAdmin' THEN state_reason ELSE ?2 END,
             held=CASE WHEN ?1='PENDING' AND ?7>?14 AND requeue_count<?7 THEN 1 ELSE held END,
             pgid=CASE WHEN ?1='PENDING' THEN NULL ELSE COALESCE(?3,pgid) END, pid=CASE WHEN ?1='PENDING' THEN NULL ELSE COALESCE(?3,pid) END,
@@ -215,9 +236,9 @@ impl Store {
             max_rss_kb=CASE WHEN ?1='PENDING' THEN NULL ELSE max_rss_kb END,
             reserved=?10, start_time=CASE WHEN ?1='PENDING' THEN NULL WHEN ?11 THEN COALESCE(start_time,?8) ELSE start_time END,
             end_time=CASE WHEN ?1 IN ('COMPLETED','FAILED','CANCELLED','NODE_FAIL') THEN ?8 ELSE NULL END WHERE id=?9",
-            params![state, reason, pgid, code, signal, gpu_ids, attempt.id.generation, now_ts(), attempt.id.job, attempt.phase.reservation().is_some(), starting, attempt.phase.reservation().map(|r| Cpu(r.declared[0])), attempt.phase.reservation().map(|r| r.declared[2] as i64), crate::runtime::engine::MAX_BATCH_REQUEUE])?;
-        transaction.execute("UPDATE jobs SET (state,state_reason,pgid,pid,exit_code,term_signal,start_time,end_time,allocated_cpus,allocated_gpus,max_rss_kb) =
-            (SELECT state,state_reason,pgid,pid,exit_code,term_signal,start_time,end_time,allocated_cpus,allocated_gpus,max_rss_kb FROM jobs WHERE id=?1)
+            params![state, reason, pgid, code, signal, gpu_ids, attempt.id.generation, now, attempt.id.job, attempt.phase.reservation().is_some(), starting, attempt.phase.reservation().map(|r| Cpu(r.declared[0])), attempt.phase.reservation().map(|r| r.declared[2] as i64), crate::runtime::engine::MAX_BATCH_REQUEUE, saved_priority])?;
+        transaction.execute("UPDATE jobs SET (state,state_reason,pgid,pid,exit_code,term_signal,start_time,end_time,allocated_cpus,allocated_gpus,max_rss_kb,saved_priority) =
+            (SELECT state,state_reason,pgid,pid,exit_code,term_signal,start_time,end_time,allocated_cpus,allocated_gpus,max_rss_kb,saved_priority FROM jobs WHERE id=?1)
             WHERE id=(SELECT step_job_id FROM task_steps WHERE parent_job_id=?1)", [attempt.id.job])?;
         transaction.commit()?;
         Ok(())

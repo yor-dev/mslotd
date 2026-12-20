@@ -16,6 +16,7 @@ pub(crate) enum ScheduleCause {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Deadline {
     BeginReached(i64),
+    PriorityRefresh,
     PlannedDurationExpired(AttemptId),
     ResumeGraceEnded(i64),
     StartingStalled(i64),
@@ -97,7 +98,9 @@ impl DeadlineBook {
                 due.push(*key);
                 if matches!(
                     key,
-                    Deadline::BeginReached(_) | Deadline::PlannedDurationExpired(_)
+                    Deadline::BeginReached(_)
+                        | Deadline::PriorityRefresh
+                        | Deadline::PlannedDurationExpired(_)
                 ) {
                     self.schedule = Some(ScheduleCause::DeadlineReached);
                 }

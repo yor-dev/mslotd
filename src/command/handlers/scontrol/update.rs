@@ -9,7 +9,8 @@ pub(in crate::command::handlers) struct Update {
     name: Option<String>,
     partition: Option<String>,
     time_limit_secs: Option<u64>,
-    priority: Option<i32>,
+    priority: Option<u32>,
+    nice: Option<i32>,
 }
 impl Update {
     pub(in crate::command::handlers) fn parse(updates: &[String]) -> Result<Self> {
@@ -17,6 +18,7 @@ impl Update {
         let mut partition = None;
         let mut time_limit_secs = None;
         let mut priority = None;
+        let mut nice = None;
         for update in updates {
             let Some((key, value)) = update.split_once('=') else {
                 return Err(MslotdError::from(format!(
@@ -27,21 +29,12 @@ impl Update {
                 "jobname" => name = Some(value.to_string()),
                 "partition" => partition = Some(value.to_string()),
                 "timelimit" => time_limit_secs = Some(parse_time_limit_secs(value)?),
+                "nice" => nice = Some(crate::command::args::parse_nice(value)?),
                 "priority" => {
-                    if value == "0" {
-                        return Err(
-                            "Priority=0 is unsupported through update; use mslotd scontrol hold ID"
-                                .into(),
-                        );
-                    }
                     priority = Some(
                         value
-                            .parse::<i32>()
-                            .ok()
-                            .filter(|value| *value > 0)
-                            .ok_or_else(|| {
-                                MslotdError::from(format!("unsupported priority: {value}"))
-                            })?,
+                            .parse::<u32>()
+                            .map_err(|_| format!("unsupported priority: {value}"))?,
                     )
                 }
                 other => {
@@ -51,7 +44,14 @@ impl Update {
                 }
             }
         }
-        if name.is_none() && partition.is_none() && time_limit_secs.is_none() && priority.is_none()
+        if priority.is_some() && nice.is_some() {
+            return Err("set Priority or Nice separately".into());
+        }
+        if nice.is_none()
+            && name.is_none()
+            && partition.is_none()
+            && time_limit_secs.is_none()
+            && priority.is_none()
         {
             return Err("no update fields provided".into());
         }
@@ -60,6 +60,7 @@ impl Update {
             partition,
             time_limit_secs,
             priority,
+            nice,
         })
     }
     pub(in crate::command::handlers) fn pending_only(&self) -> bool {
@@ -88,6 +89,7 @@ impl Update {
             partition: self.partition.clone(),
             time_limit_secs: self.time_limit_secs,
             priority: self.priority,
+            nice: self.nice,
         })
     }
 }

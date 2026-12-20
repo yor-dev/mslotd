@@ -80,6 +80,7 @@ pub(crate) fn run_srun(config: AppConfig, args: SrunArgs) -> Result<()> {
             .to_string_lossy()
             .into_owned();
         let request = SubmitRequest {
+            nice: 0,
             process_context: Some(crate::model::process_context::ProcessContext::capture()?),
             step: crate::model::job::StepOptions {
                 exact: args.exact || args.resources.cpus_per_task.is_some(),
@@ -139,6 +140,7 @@ pub(crate) fn run_srun(config: AppConfig, args: SrunArgs) -> Result<()> {
     let broadcast_input = configure_input(args.input.as_deref(), resolved.requested_tasks)?;
     let command_name = command_basename(&args.command[0]);
     let request = SubmitRequest {
+        nice: 0,
         process_context: Some(crate::model::process_context::ProcessContext::capture()?),
         step: Default::default(),
         name: resolved.job_name.or(Some(command_name.clone())),

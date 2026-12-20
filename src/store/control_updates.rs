@@ -41,12 +41,20 @@ impl Store {
         name: Option<&str>,
         partition: Option<&str>,
         time_limit_secs: Option<u64>,
-        priority: Option<i32>,
+        priority: Option<u32>,
+        nice: Option<i32>,
     ) -> Result<()> {
         let job = self
             .get_job(job_id)?
             .ok_or_else(|| MslotdError::from(format!("job {job_id} not found")))?;
 
+        nice.map(crate::model::job::validate_nice).transpose()?;
+        if priority.is_some() && job.state != JobState::Pending {
+            return Err("priority can only be updated while pending".into());
+        }
+        if nice.is_some() && job.state.is_terminal() {
+            return Err("cannot change Nice after the job has finished".into());
+        }
         if let Some(value) = name {
             if job.state != JobState::Pending {
                 return Err(MslotdError::from(
@@ -81,13 +89,17 @@ impl Store {
             )?;
         }
         if let Some(value) = priority {
-            if job.state != JobState::Pending {
-                return Err(MslotdError::from(
-                    "priority can only be updated while pending",
-                ));
+            if value == 0 {
+                return self.hold_job(job_id);
             }
             self.conn.execute(
-                "UPDATE jobs SET priority = ?1 WHERE id = ?2",
+                "UPDATE jobs SET priority = ?1, nice = 0, held = 0, state_reason = 'Resources' WHERE id = ?2",
+                params![value, job_id],
+            )?;
+        }
+        if let Some(value) = nice {
+            self.conn.execute(
+                "UPDATE jobs SET nice = ?1 WHERE id = ?2 AND priority = 0",
                 params![value, job_id],
             )?;
         }

@@ -22,41 +22,23 @@ pub(crate) fn parse_export_env_json(value: &str) -> Result<Vec<(String, String)>
 pub(crate) fn order_pending_jobs(
     mut jobs: Vec<crate::runtime::backfill::PlanningRow>,
 ) -> Vec<crate::runtime::backfill::PlanningRow> {
-    jobs.sort_by(|a, b| {
-        b.priority
-            .cmp(&a.priority)
-            .then_with(|| a.submit_time.cmp(&b.submit_time))
-            .then_with(|| a.id.cmp(&b.id))
-    });
+    use std::cmp::Reverse;
+    use std::collections::BTreeMap;
 
-    let mut grouped = std::collections::BTreeMap::<
-        i64,
-        std::collections::VecDeque<crate::runtime::backfill::PlanningRow>,
-    >::new();
+    // Within each priority, take one element per array before its next element.
+    jobs.sort_by_key(|job| (job.submit_time, job.id));
+    let mut counts = BTreeMap::new();
+    let mut rounds = BTreeMap::new();
     for job in jobs {
-        let group_key = job.array_job_id.unwrap_or(job.id);
-        grouped.entry(group_key).or_default().push_back(job);
+        let group = (job.priority, job.array_job_id.unwrap_or(job.id));
+        let round = counts.entry(group).or_insert(0usize);
+        rounds
+            .entry((Reverse(job.priority), *round))
+            .or_insert_with(Vec::new)
+            .push(job);
+        *round += 1;
     }
-
-    let mut groups = grouped.into_values().collect::<Vec<_>>();
-    groups.sort_by(|a, b| {
-        let a = &a[0];
-        let b = &b[0];
-        b.priority
-            .cmp(&a.priority)
-            .then_with(|| a.submit_time.cmp(&b.submit_time))
-            .then_with(|| a.id.cmp(&b.id))
-    });
-    let mut groups = std::collections::VecDeque::from(groups);
-    let mut ordered = Vec::new();
-    while let Some(mut group) = groups.pop_front() {
-        ordered.push(group.pop_front().unwrap());
-        if !group.is_empty() {
-            groups.push_back(group);
-        }
-    }
-
-    ordered
+    rounds.into_values().flatten().collect()
 }
 
 pub(crate) fn script_command(script_name: &str) -> String {

@@ -679,6 +679,7 @@ impl Server {
                 partition,
                 time_limit_secs,
                 priority,
+                nice,
             } => {
                 if time_limit_secs.is_some_and(|v| v == 0 || v > i64::MAX as u64) {
                     return Err("TimeLimit must be a positive planned duration".into());
@@ -687,13 +688,15 @@ impl Server {
                 let changed = name.as_ref().is_some_and(|v| *v != before.name)
                     || partition.as_ref().is_some_and(|v| *v != before.partition)
                     || time_limit_secs.is_some_and(|v| Some(v) != before.time_limit_secs)
-                    || priority.is_some_and(|v| v != before.priority);
+                    || priority.is_some()
+                    || nice.is_some();
                 self.store.update_job_fields(
                     job_id,
                     name.as_deref(),
                     partition.as_deref(),
                     time_limit_secs,
                     priority,
+                    nice,
                 )?;
                 if changed {
                     self.deadlines.changed(ScheduleCause::OrderingChanged);
@@ -770,6 +773,11 @@ impl Server {
             self.deadlines.wall(Deadline::BeginReached(job), at, now);
         }
         if self.store.view().has_pending()? {
+            let priority = &self.store.config().priority;
+            if priority.kind == "multifactor" && priority.age > 0 {
+                self.deadlines
+                    .wall(Deadline::PriorityRefresh, now + 300, now);
+            }
             for row in self.store.view().reserved_jobs()? {
                 if let Some(at) = row.end
                     && let Some(attempt) = self.runtime.engine.attempts.get(&row.id)

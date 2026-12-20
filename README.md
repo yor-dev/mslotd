@@ -208,6 +208,7 @@ Batch options:
 | `--open-mode append\|truncate` | Output file mode |
 | `-a`, `--array` | Index set or range, with optional `%K` concurrency limit |
 | `-d`, `--dependency` | Dependency expression, such as `afterok:42` or `afterok:460_5` |
+| `--nice[=N]` | Lower queue priority by N (0–2147483645). Bare `--nice` subtracts 100 |
 | `--begin` | Earliest eligibility time in local time or relative to now |
 | `--exclusive` | Reserve all CPUs and, in a GPU partition, all GPUs |
 | `--requeue`, `--no-requeue` | Enable or disable requeue after execution is lost (KeeperLost); nonzero exits are not retried |
@@ -236,11 +237,25 @@ Query and control options:
 | `mslotd sacct` | `-j` jobs, `-s` states, `-S` start time, `-E` end time, `-u` user, `-r` partition, `-o` fields, `-p`/`-P` pipe-delimited output, `-X` allocations only, `-n` no header |
 | `mslotd sinfo` | `-p` partition, `-N` node view, `-l`, `-o` percent format, `-O` named fields, `-h`/`--noheader`, `-R` failure reasons |
 | `mslotd scancel` | Multiple IDs; `-s SIGNAL` signals tasks/steps, `-b` selects only the batch shell, `-f` includes the shell and children |
-| `mslotd scontrol update JobId=ID` | `JobName=...`, `Partition=...`, `TimeLimit=...`, `Priority=...` |
+| `mslotd scontrol update JobId=ID` | `JobName=...`, `Partition=...`, `TimeLimit=...`, `Priority=...`, `Nice=...` |
 
 `JobName` and `Partition` updates require pending jobs. `TimeLimit` can change
 before a job is terminal. The scheduler uses priority order with EASY backfill;
 `--start` gives an estimate when one is available.
+
+Use `mslotd sbatch -t 30 --nice=100 train.sh` for background work.
+By default, mslotd gives more points to jobs that have waited longer or
+requested more CPUs. Nice subtracts points. On a four-CPU host, a new one-CPU
+job scores 1250, or 1150 with `--nice=100`. A new four-CPU job scores 2000.
+When a job leaves the queue, mslotd saves its priority. Configuration changes
+affect pending and requeued jobs. Running jobs keep their resources, and OS
+process priorities are unchanged.
+
+Check `Priority` and `Nice` with `mslotd scontrol show job ID`. Use
+`mslotd scontrol update JobId=ID Nice=0` to remove the adjustment.
+For pending jobs, `Priority=0` holds the job and a positive `Priority` releases
+it and clears Nice. An explicit priority overrides subsequent Nice updates.
+`Priority=100` is an absolute value and usually ranks below ordinary jobs.
 
 On Linux, `mslotd service start` installs the daemon under a delegated cgroup. A job's
 cgroup is killed during recovery even when both supervisors are lost, so detached
@@ -272,7 +287,11 @@ mslotd config set MSLOTD_CPU_COUNT=8
 mslotd config unset MSLOTD_CPU_COUNT
 ```
 
-`mslotd config` shows the configuration file and the values the running daemon uses. `mslotd config set` validates one setting, writes it, and restarts a registered service; `MSLOTD_ROOT` cannot be changed this way.
+`mslotd config` shows the file and the running daemon's settings. Environment
+variables inherited by the daemon override the file. Both `set` and `unset`
+edit that file and restart a registered service. If the restart fails, mslotd
+restores the previous file and tries to start the service again. Restart a
+manually launched daemon yourself. Edit `MSLOTD_ROOT` only in the file.
 
 The machine totals are a scheduling budget, not a limit. By default the daemon
 uses this machine's CPU count, memory, and NVIDIA GPU count, and it does not
@@ -295,6 +314,34 @@ Explicit CPU and memory settings override detection independently.
 | `MSLOTD_CPU_PARTITIONS`, `MSLOTD_GPU_PARTITIONS` | Comma-separated partition names |
 | `MSLOTD_FEATURES` | Additional features available in every partition |
 | `MSLOTD_NOTIFY_CMD` | Shell command invoked when a top-level job finishes |
+
+### Queue priority
+
+Use `mslotd config set MSLOTD_PRIORITY_TYPE=basic` for submission order
+adjusted by Nice. Run `mslotd config unset MSLOTD_PRIORITY_TYPE` to restore
+the default. These are the defaults in `~/.config/mslotd/mslotd.env`:
+
+```ini
+MSLOTD_PRIORITY_TYPE=multifactor
+MSLOTD_PRIORITY_MAX_AGE=14-0
+MSLOTD_PRIORITY_WEIGHT_AGE=1000
+MSLOTD_PRIORITY_WEIGHT_FAIRSHARE=0
+MSLOTD_PRIORITY_WEIGHT_JOB_SIZE=1000
+MSLOTD_PRIORITY_WEIGHT_PARTITION=1000
+MSLOTD_PRIORITY_WEIGHT_QOS=0
+```
+
+In `multifactor` mode, age points increase linearly from submission or
+`--begin`, whichever is later, up to the age weight after 14 days. Set the
+maximum age using the same duration syntax as `-t`. Job size is the share of
+host CPUs requested across all tasks, including fractional CPUs. Set
+`MSLOTD_PRIORITY_WEIGHT_JOB_SIZE=0` to give small and large jobs equal weight.
+
+All partitions have equal rank. There is one owner and one service class.
+The partition, fair-share and QoS weights therefore add the same number of
+points to every automatically scored job. mslotd does not track historical
+usage or assign QoS classes. Weights are nonnegative integers. The minimum
+automatic priority is 1. In `basic` mode the weights and maximum age are ignored.
 
 ## Uninstall
 

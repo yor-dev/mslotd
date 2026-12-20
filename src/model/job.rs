@@ -1,6 +1,14 @@
 use crate::model::cpu::Cpu;
 use serde::{Deserialize, Serialize};
 
+pub(crate) fn validate_nice(nice: i32) -> Result<i32, &'static str> {
+    if (0..=2_147_483_645).contains(&nice) {
+        Ok(nice)
+    } else {
+        Err("Nice must be between 0 and 2147483645")
+    }
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 pub enum OpenMode {
     Append,
@@ -102,7 +110,9 @@ pub struct JobRecord {
     pub parent_job_id: Option<i64>,
     pub step_id: Option<u32>,
     pub held: bool,
-    pub priority: i32,
+    pub priority: u32,
+    #[serde(default)]
+    pub nice: i32,
     pub name: String,
     pub user_name: String,
     pub state: JobState,
@@ -186,6 +196,8 @@ pub struct SubmitRequest {
     pub(crate) process_context: Option<crate::model::process_context::ProcessContext>,
     #[serde(default)]
     pub step: StepOptions,
+    #[serde(default)]
+    pub nice: i32,
     pub name: Option<String>,
     pub user_name: String,
     pub partition: String,

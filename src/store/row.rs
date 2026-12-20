@@ -6,9 +6,42 @@ pub(crate) const JOB_SELECT_COLUMNS: &str = "id, parent_job_id, step_id, held, p
                     requested_tasks, requested_gpus, allocation_only, dependency, array_job_id,
                     array_task_id, array_task_count, array_task_limit, max_rss_kb,
                     submit_time, start_time, end_time, pid, pgid, exit_code, state_reason, term_signal, time_limit_secs, begin_time, exclusive,
-                    assigned_gpus, script_path, stdout_path, stderr_path, export_env, open_mode, [constraint], requeue, requeue_count, allocated_cpus, allocated_gpus, step_overlap, process_context";
+                    assigned_gpus, script_path, stdout_path, stderr_path, export_env, open_mode, [constraint], requeue, requeue_count, allocated_cpus, allocated_gpus, step_overlap, process_context, nice, submit_seq, saved_priority";
 
-pub(crate) fn map_job(row: &rusqlite::Row<'_>) -> rusqlite::Result<JobRecord> {
+pub(super) fn priority(
+    row: &rusqlite::Row<'_>,
+    config: &crate::app::config::AppConfig,
+    at: i64,
+) -> rusqlite::Result<u32> {
+    if let Some(saved) = row.get("saved_priority")? {
+        return Ok(saved);
+    }
+    let submitted: i64 = row.get("submit_time")?;
+    let begin: Option<i64> = row.get("begin_time")?;
+    let cpus: crate::model::cpu::Cpu = row.get("requested_cpus")?;
+    let requested = cpus.for_tasks(row.get("requested_tasks")?);
+    Ok(config.priority.score(
+        row.get("held")?,
+        row.get("priority")?,
+        row.get("nice")?,
+        row.get("submit_seq")?,
+        at.saturating_sub(submitted.max(begin.unwrap_or(submitted))),
+        requested.0 as f64 / config.capacity()[0].max(1) as f64,
+    ))
+}
+
+pub(crate) fn map_job(
+    config: &crate::app::config::AppConfig,
+) -> impl FnMut(&rusqlite::Row<'_>) -> rusqlite::Result<JobRecord> + '_ {
+    let now = crate::util::time::now_ts();
+    move |row| read_job(row, config, now)
+}
+
+fn read_job(
+    row: &rusqlite::Row<'_>,
+    config: &crate::app::config::AppConfig,
+    now: i64,
+) -> rusqlite::Result<JobRecord> {
     let state_text: String = row.get(7)?;
     let state = state_text.parse().map_err(|message: String| {
         rusqlite::Error::FromSqlConversionFailure(
@@ -34,7 +67,8 @@ pub(crate) fn map_job(row: &rusqlite::Row<'_>) -> rusqlite::Result<JobRecord> {
         parent_job_id: row.get(1)?,
         step_id: row.get::<_, Option<i64>>(2)?.map(|value| value as u32),
         held: row.get::<_, bool>(3)?,
-        priority: row.get(4)?,
+        priority: priority(row, config, now)?,
+        nice: row.get(46)?,
         name: row.get(5)?,
         user_name: row.get(6)?,
         state,

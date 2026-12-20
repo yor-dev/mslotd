@@ -40,6 +40,7 @@ pub(crate) fn run_sbatch(config: AppConfig, args: SbatchArgs) -> Result<()> {
     let begin_time = args.begin.as_deref().map(parse_begin_time).transpose()?;
 
     let request = SubmitRequest {
+        nice: args.nice,
         process_context: Some(crate::model::process_context::ProcessContext::capture()?),
         step: Default::default(),
         name: resolved.job_name,

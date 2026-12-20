@@ -10,14 +10,14 @@ it never kills a job. Actual CPU, memory, and GPU usage is not enforced.
 | Command | Accepted options |
 | --- | --- |
 | `mslotd sbatch`, `mslotd srun`, `mslotd salloc` | `-J/--job-name`, `-p/--partition`, `-c/--cpus-per-task`, `-n/--ntasks`, `--mem`, `-t/--time`, `-G/--gpus`, `-D/--chdir`, `-C/--constraint` |
-| `mslotd sbatch` | Script and arguments, `--wrap`, `-o/--output`, `-e/--error`, `--open-mode`, `--export`, `--export-file`, `--begin`, `--exclusive`, `--requeue`, `--no-requeue`, `-d/--dependency`, `-a/--array`, `--parsable`, `-W/--wait` |
+| `mslotd sbatch` | Script and arguments, `--wrap`, `-o/--output`, `-e/--error`, `--open-mode`, `--export`, `--export-file`, `--nice[=N]`, `--begin`, `--exclusive`, `--requeue`, `--no-requeue`, `-d/--dependency`, `-a/--array`, `--parsable`, `-W/--wait` |
 | `mslotd srun` | Command and arguments, `--exact`, `--overlap`, `-i/--input=all\|0\|none`, `-o/--output`, `-e/--error`, `--pty`, `-l/--label`, `-u/--unbuffered` |
 | `mslotd salloc` | Command and arguments, or the registered interactive shell |
 | `mslotd squeue` | `-n/--name`, `-a/--all`, `-t/--states`, `-j/--jobs`, `-u/--user`, `-p/--partition`, `-o/--format`, `-O/--Format`, `-S/--sort`, `-l/--long`, `--start`, `-r/--array`, `-h/--noheader` |
 | `mslotd sacct` | `-X/--allocations`, `-j/--jobs`, `-s/--state`, `-S/--starttime`, `-E/--endtime`, `-u/--user`, `-r/--partition`, `-o/--format`, `-p/--parsable`, `-P/--parsable2`, `-n/--noheader` |
 | `mslotd sinfo` | `-p/--partition`, `-N/--Node`, `-l/--long`, `-o/--format`, `-O/--Format`, `-h/--noheader`, `-R/--list-reasons` |
 | `mslotd scancel` | One or more job IDs, `-s/--signal`, `-b/--batch`, `-f/--full` |
-| `mslotd scontrol` | `show job ID`, `hold ID`, `release ID`, `update JobId=ID JobName=...\|Partition=...\|TimeLimit=...\|Priority=...` |
+| `mslotd scontrol` | `show job ID`, `hold ID`, `release ID`, `update JobId=ID JobName=...\|Partition=...\|TimeLimit=...\|Priority=...\|Nice=...` |
 
 All commands accept `--help`. `mslotd squeue -h` and `mslotd sinfo -h` suppress headings.
 Batch headers use the same option definitions as the CLI. A script operand is
@@ -34,6 +34,25 @@ required unless `--wrap` is supplied. Width and alignment modifiers are rejected
   configured GPU partition. `mslotd sbatch --exclusive` reserves all CPUs and, in a GPU partition, all GPUs.
 - `-t` accepts minutes, `minutes:seconds`, `hours:minutes:seconds`, and
   `days-hours[:minutes[:seconds]]`. Seconds round up to whole minutes.
+- The default `multifactor` mode uses the [Slurm example weights](https://slurm.schedmd.com/priority_multifactor.html)
+  with fair-share disabled. Slurm itself defaults to zero weights. mslotd
+  uses the requested CPU fraction for job size. Time spent on hold or waiting
+  for dependencies counts toward age after the requested begin time. Age is
+  recalculated on queries and scheduling passes, including a five-minute
+  refresh while jobs are pending. All partitions, owners and service classes
+  share the same rank. See [queue priority](../README.md#queue-priority).
+- Optional `basic` mode follows Slurm's [priority/basic](https://github.com/SchedMD/slurm/blob/master/src/plugins/priority/basic/priority_basic.c)
+  submission order. It uses Slurm's
+  [TOP_PRIORITY](https://github.com/SchedMD/slurm/blob/master/src/slurmctld/job_mgr.c)
+  of `0xffff0000` and subtracts one per submission before applying Nice.
+  The submission count persists across restarts. Each array counts once.
+- `sbatch --nice[=N]` accepts 0 through 2147483645. The default is 0 and
+  bare `--nice` means 100. Slurm reserves negative Nice for privileged users.
+  mslotd has no privileged Nice mode.
+- `scontrol update JobId=ID Nice=N` replaces the adjustment on automatically
+  prioritized jobs. A held job shows priority 0 until release. For pending jobs,
+  `Priority=0` places a hold and positive `Priority=N` sets an absolute priority,
+  clears Nice and releases the hold. Explicit priorities ignore Nice updates.
 - `--begin` accepts local `YYYY-MM-DD`, `YYYY-MM-DDTHH:MM:SS`,
   `YYYY-MM-DD HH:MM:SS`, `now`, and `now+N` with optional second, minute, hour,
   day, or week units. Bare N means seconds. Accounting time filters accept the

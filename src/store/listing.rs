@@ -20,7 +20,7 @@ impl ReadView<'_> {
              FROM jobs
              WHERE parent_job_id IS NULL"
         ))?;
-        let rows = stmt.query_map([], map_job)?;
+        let rows = stmt.query_map([], map_job(self.config()))?;
         let mut jobs = rows.collect::<std::result::Result<Vec<_>, _>>()?;
         jobs.sort_by(|a, b| b.id.cmp(&a.id));
         Ok(filter_jobs(
@@ -39,7 +39,7 @@ impl ReadView<'_> {
     ) -> Result<Vec<JobRecord>> {
         let columns = JOB_SELECT_COLUMNS.replace("export_env", "'[]' AS export_env");
         let mut stmt = self.conn.prepare(&format!("SELECT {columns} FROM jobs"))?;
-        let rows = stmt.query_map([], map_job)?;
+        let rows = stmt.query_map([], map_job(self.config()))?;
         let mut jobs = rows.collect::<std::result::Result<Vec<_>, _>>()?;
         for job in &mut jobs {
             if job.state == JobState::Configuring {

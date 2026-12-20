@@ -114,7 +114,7 @@ fn scontrol_update_priority_changes_pending_schedule_order() {
         "scontrol",
         "update",
         &format!("JobId={}", &second_job_id.to_string()),
-        "Priority=100",
+        "Priority=4294967290",
     ]);
     assert!(output.is_empty(), "stdout:\n{output}");
 

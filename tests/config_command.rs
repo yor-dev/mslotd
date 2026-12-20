@@ -45,6 +45,10 @@ fn config_set_validates_before_writing() {
     let before = fs::read(admin.config()).unwrap();
 
     for (entry, message) in [
+        ("MSLOTD_PRIORITY_TYPE=other", "basic or multifactor"),
+        ("MSLOTD_PRIORITY_MAX_AGE=0", "must be positive"),
+        ("MSLOTD_PRIORITY_MAX_AGE=14-25", "out-of-range"),
+        ("MSLOTD_PRIORITY_WEIGHT_AGE=-1", "nonnegative integer"),
         ("MSLOTD_CPU_COUNT=0", "must be positive"),
         ("MSLOTD_CPU_COUNT=abc", "expected a positive integer"),
         ("MSLOTD_CPU_COUNT=4294967296", "expected a positive integer"),
@@ -190,6 +194,7 @@ fn config_restart_refuses_a_service_registered_to_another_binary() {
     let admin = Admin::new();
     admin.start_service();
     let pid = admin.service_pid().unwrap();
+    let before = fs::read(admin.config()).unwrap();
     admin.set_service_program("/tmp/other-mslotd");
     admin.clear_service_log();
 
@@ -205,6 +210,7 @@ fn config_restart_refuses_a_service_registered_to_another_binary() {
             stderr.contains(admin.binary().to_str().unwrap()),
             "{stderr}"
         );
+        assert_eq!(fs::read(admin.config()).unwrap(), before);
         assert_eq!(admin.service_pid(), Some(pid));
         assert!(admin.service_loaded());
     }
@@ -241,4 +247,93 @@ fn config_set_rejects_runtime_environment_overrides() {
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("unset MSLOTD_ROOT MSLOTD_CONFIG"));
     assert_eq!(fs::read(admin.config()).unwrap(), before);
+}
+
+#[test]
+fn priority_settings_apply_to_the_registered_daemon() {
+    let admin = Admin::new();
+    admin.start_service();
+    let active = || {
+        admin
+            .stdout(&["config"])
+            .split_once("daemon values:")
+            .unwrap()
+            .1
+            .to_owned()
+    };
+    let defaults = active();
+    for entry in [
+        "TYPE=multifactor",
+        "MAX_AGE=14-0",
+        "WEIGHT_AGE=1000",
+        "WEIGHT_FAIRSHARE=0",
+        "WEIGHT_JOB_SIZE=1000",
+        "WEIGHT_PARTITION=1000",
+        "WEIGHT_QOS=0",
+    ] {
+        assert!(
+            defaults.contains(&format!("MSLOTD_PRIORITY_{entry}\n")),
+            "{defaults}"
+        );
+    }
+    admin.checked(&["config", "set", "MSLOTD_PRIORITY_TYPE=basic"]);
+    admin.wait_for_daemon();
+    assert!(active().contains("MSLOTD_PRIORITY_TYPE=basic"));
+    admin.checked(&["config", "unset", "MSLOTD_PRIORITY_TYPE"]);
+    admin.wait_for_daemon();
+    assert!(active().contains("MSLOTD_PRIORITY_TYPE=multifactor"));
+}
+
+#[test]
+fn failed_restart_restores_the_file_and_daemon_and_allows_retry() {
+    let admin = Admin::new();
+    admin.start_service();
+    let before = fs::read(admin.config()).unwrap();
+    let flag = admin.home.join("reject_basic");
+    fs::write(&flag, "").unwrap();
+    let args = ["config", "set", "MSLOTD_PRIORITY_TYPE=basic"];
+    let output = admin.run(&args);
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("rejected basic"),
+        "{output:?}"
+    );
+    assert_eq!(fs::read(admin.config()).unwrap(), before);
+    let active = || {
+        admin
+            .stdout(&["config"])
+            .split_once("daemon values:")
+            .unwrap()
+            .1
+            .to_owned()
+    };
+    assert!(active().contains("MSLOTD_PRIORITY_TYPE=multifactor"));
+    fs::remove_file(flag).unwrap();
+    admin.checked(&args);
+    assert!(active().contains("MSLOTD_PRIORITY_TYPE=basic"));
+}
+
+#[test]
+fn changing_policy_only_recalculates_waiting_jobs() {
+    let admin = Admin::new();
+    admin.start_service();
+    let submit = |option: &str| {
+        admin
+            .stdout(&["sbatch", "-t1", "--parsable", option, "--wrap=true"])
+            .trim()
+            .to_owned()
+    };
+    let show = |id: &str| admin.stdout(&["scontrol", "show", "job", id]);
+    let done = submit("--nice=100");
+    admin.wait_for_job_state(done.parse().unwrap(), "COMPLETED");
+    let waiting = submit("--begin=now+1hour");
+    assert!(show(&done).contains("Priority=1150 Nice=100"));
+    assert!(show(&waiting).contains("Priority=1250 Nice=0"));
+    admin.checked(&["config", "set", "MSLOTD_PRIORITY_TYPE=basic"]);
+    assert!(show(&done).contains("Priority=1150 Nice=100"));
+    assert!(show(&waiting).contains("Priority=4294901758 Nice=0"));
+    admin.checked(&["scancel", &waiting]);
+    admin.wait_for_job_state(waiting.parse().unwrap(), "CANCELLED");
+    admin.checked(&["config", "unset", "MSLOTD_PRIORITY_TYPE"]);
+    assert!(show(&waiting).contains("Priority=4294901758 Nice=0"));
 }

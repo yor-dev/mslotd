@@ -14,6 +14,10 @@ pidfile="$HOME/service.pid"
 binary="$HOME/install/bin/mslotd"
 
 start_daemon() {
+  if [ -f "$HOME/reject_basic" ] && grep -q '^MSLOTD_PRIORITY_TYPE=basic$' "$HOME/.config/mslotd/mslotd.env"; then
+    echo "rejected basic" >&2
+    exit 1
+  fi
   if [ -f "$pidfile" ]; then
     kill "$(cat "$pidfile")" 2>/dev/null
     wait_for_exit "$(cat "$pidfile")"

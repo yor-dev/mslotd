@@ -47,6 +47,7 @@ impl Store {
             ("allocated_gpus", "INTEGER"),
             ("step_overlap", "INTEGER NOT NULL DEFAULT 0"),
             ("process_context", "TEXT"),
+            ("nice", "INTEGER NOT NULL DEFAULT 0"),
         ] {
             if !columns.iter().any(|existing| existing == column) {
                 conn.execute(
@@ -55,7 +56,44 @@ impl Store {
                 )?;
             }
         }
+        if !columns.iter().any(|column| column == "submit_seq") {
+            conn.execute_batch(
+                "BEGIN;
+                 ALTER TABLE jobs ADD COLUMN submit_seq INTEGER NOT NULL DEFAULT 0;
+                 WITH submissions AS (
+                     SELECT id, dense_rank() OVER (ORDER BY COALESCE(array_job_id, id)) AS seq
+                     FROM jobs WHERE parent_job_id IS NULL
+                 )
+                 UPDATE jobs SET submit_seq = submissions.seq FROM submissions
+                 WHERE submissions.id = COALESCE(jobs.parent_job_id, jobs.id);
+                 COMMIT;",
+            )?;
+        }
         let store = Self { conn, config };
+        if !columns.iter().any(|column| column == "saved_priority") {
+            let tx = store.conn.unchecked_transaction()?;
+            tx.execute("ALTER TABLE jobs ADD COLUMN saved_priority INTEGER", [])?;
+            if columns.iter().any(|column| column == "nice") {
+                let ids = tx
+                    .prepare("SELECT id FROM jobs WHERE state != 'PENDING'")?
+                    .query_map([], |row| row.get::<_, i64>(0))?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                let now = crate::util::time::now_ts();
+                for id in ids {
+                    let priority = store.priority_snapshot(id, now)?;
+                    tx.execute(
+                        "UPDATE jobs SET saved_priority=?1 WHERE id=?2",
+                        (priority, id),
+                    )?;
+                }
+            } else {
+                tx.execute(
+                    "UPDATE jobs SET saved_priority=priority WHERE state != 'PENDING'",
+                    [],
+                )?;
+            }
+            tx.commit()?;
+        }
         Ok(store)
     }
 
@@ -145,7 +183,7 @@ mod tests {
     fn pending_job(
         id: i64,
         array_job_id: Option<i64>,
-        priority: i32,
+        priority: u32,
         submit_time: i64,
     ) -> crate::runtime::backfill::PlanningRow {
         crate::runtime::backfill::PlanningRow {
@@ -183,6 +221,19 @@ mod tests {
     }
 
     #[test]
+    fn array_rounds_do_not_mix_priorities() {
+        let ordered = order_pending_jobs(vec![
+            pending_job(1, None, 1, 0),
+            pending_job(2, Some(2), 2, 1),
+            pending_job(3, Some(2), 2, 1),
+        ]);
+        assert_eq!(
+            ordered.iter().map(|job| job.id).collect::<Vec<_>>(),
+            [2, 3, 1]
+        );
+    }
+
+    #[test]
     fn scheduler_prefers_higher_explicit_priority() {
         let older = pending_job(10, None, 0, 0);
         let newer = pending_job(11, None, 100, 100);
@@ -205,6 +256,7 @@ mod tests {
         config.socket_path = root.join("run/mslotd.sock");
         let store = Store::open(config).expect("open store");
         let request = SubmitRequest {
+            nice: 0,
             process_context: None,
             step: Default::default(),
             name: Some("demo".to_string()),
@@ -264,6 +316,7 @@ mod tests {
         config.socket_path = root.join("run/mslotd.sock");
         let store = Store::open(config).expect("open store");
         let request = SubmitRequest {
+            nice: 0,
             process_context: None,
             step: Default::default(),
             name: Some("demo".to_string()),

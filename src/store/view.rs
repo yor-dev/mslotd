@@ -36,7 +36,7 @@ impl ReadView<'_> {
             .query_row(
                 &format!("SELECT {columns} FROM jobs WHERE id=?1"),
                 [id],
-                super::map_job,
+                super::map_job(self.config()),
             )
             .optional()?)
     }

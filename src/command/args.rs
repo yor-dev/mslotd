@@ -67,7 +67,7 @@ pub(crate) enum Commands {
     Service(ServiceArgs),
     #[command(about = "Update the binary from GitHub and restart the service")]
     Update,
-    #[command(about = "Show active settings or edit the configuration file")]
+    #[command(about = "Show active settings or edit ~/.config/mslotd/mslotd.env")]
     Config(ConfigArgs),
     #[command(about = "Cancel jobs, remove the service, and delete the binary")]
     Uninstall(UninstallArgs),
@@ -111,14 +111,14 @@ pub struct ConfigArgs {
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum ConfigAction {
-    #[command(about = "Validate NAME=VALUE and write it to the configuration file")]
+    #[command(about = "Save NAME=VALUE and restart the registered service")]
     Set {
-        /// Setting and value (e.g. MSLOTD_CPU_COUNT=4)
+        /// e.g. MSLOTD_PRIORITY_TYPE=basic (default multifactor)
         entry: String,
     },
-    #[command(about = "Remove the NAME=... line from the configuration file")]
+    #[command(about = "Remove NAME and restart the registered service")]
     Unset {
-        /// Setting to remove (e.g. MSLOTD_CPU_COUNT)
+        /// Setting to remove (e.g. MSLOTD_PRIORITY_TYPE)
         name: String,
     },
 }
@@ -259,6 +259,13 @@ impl ResourceArgs {
     }
 }
 
+pub(crate) fn parse_nice(value: &str) -> std::result::Result<i32, String> {
+    let nice = value
+        .parse()
+        .map_err(|_| format!("invalid Nice: {value}"))?;
+    crate::model::job::validate_nice(nice).map_err(String::from)
+}
+
 #[derive(Debug, Args)]
 pub struct SbatchArgs {
     #[arg(skip)]
@@ -289,6 +296,11 @@ pub struct SbatchArgs {
     /// Open output files in append or truncate mode (default truncate)
     #[arg(long = "open-mode")]
     pub(crate) open_mode: Option<String>,
+    /// Lower queue priority by N (0 to 2147483645, bare --nice uses 100)
+    #[arg(long, value_name = "N", num_args = 0..=1, require_equals = true,
+          default_missing_value = "100", default_value_t = 0, hide_default_value = true,
+          value_parser = crate::command::args::parse_nice)]
+    pub(crate) nice: i32,
     /// Earliest start time (e.g. now+30minutes)
     #[arg(long)]
     pub(crate) begin: Option<String>,
@@ -316,10 +328,11 @@ pub struct SbatchArgs {
 }
 
 #[derive(Debug, Args)]
+#[command(after_help = "Update fields: JobName, Partition, TimeLimit, Priority, Nice")]
 pub struct ScontrolArgs {
     /// Operation to perform (show, hold, release, update)
     pub(crate) action: String,
-    /// Use show job ID, hold ID, release ID, or update JobId=ID FIELD=VALUE
+    /// show job ID | hold ID | release ID | update JobId=ID FIELD=VALUE
     #[arg(required = true, num_args = 1.., allow_hyphen_values = true)]
     pub(crate) arguments: Vec<String>,
 }

@@ -19,7 +19,6 @@ fn removed_options_and_fields_are_rejected_without_creating_jobs() {
         "--qos=normal",
         "--wckey=test",
         "--comment=test",
-        "--nice=1",
         "--mail-type=END",
         "--signal=USR1@30",
         "--cpu-bind=none",

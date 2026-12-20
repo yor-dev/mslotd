@@ -139,14 +139,16 @@ pub(crate) fn print_scontrol_job(config: &AppConfig, job: &JobRecord, steps: &[J
         "(null)".to_string()
     };
     println!(
-        "JobId={} JobName={} UserId={}({}) Partition={} JobState={} Reason={}",
+        "JobId={} JobName={} UserId={}({}) Partition={} JobState={} Reason={} Priority={} Nice={}",
         display_job_id(job),
         job.name,
         job.user_name,
         unsafe { nix::libc::geteuid() },
         job.partition,
         job.state.as_str(),
-        reason
+        reason,
+        job.priority,
+        job.nice
     );
     println!(
         "   NumTasks={} CPUs/Task={} ReqMem={}MB ReqGRES={} TimeLimit={} BeginTime={} Dependency={} Exclusive={}",
