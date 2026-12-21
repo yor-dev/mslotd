@@ -241,3 +241,41 @@ fn squeue_all_and_array_views_show_historical_and_array_jobs() {
     });
     std::fs::write(runtime.root_dir().join("release-array"), "").unwrap();
 }
+
+#[test]
+fn squeue_compresses_pending_array_ranges_and_limits_only_the_table_id() {
+    let runtime = TestRuntime::new();
+    let submit = |array| {
+        runtime
+            .submit_batch(&[
+                "sbatch",
+                "-t1",
+                "--parsable",
+                "--begin=now+1hour",
+                "--array",
+                array,
+                "--wrap=true",
+            ])
+            .to_string()
+    };
+    let id = submit("26,30-32");
+    let table = runtime.run_checked(&["squeue", "-j", &id]);
+    let row = table.lines().nth(1).unwrap();
+    let grouped = format!("{id}_[26,30-32]");
+    assert_eq!(row.split(" | ").next().unwrap(), format!("{grouped:>18}"));
+
+    let expanded = runtime.run_checked(&["squeue", "-h", "-j", &id, "--array", "-o", "%i"]);
+    assert_eq!(expanded.lines().count(), 4);
+    for task in [26, 30, 31, 32] {
+        assert!(expanded.lines().any(|line| line == format!("{id}_{task}")));
+    }
+
+    let id = submit("10-11,13,15,17,19,21");
+    let full = format!("{id}_[10-11,13,15,17,19,21]");
+    let table = runtime.run_checked(&["squeue", "-h", "-j", &id]);
+    assert_eq!(table.split(" | ").next().unwrap(), &full[..18]);
+    assert_eq!(
+        runtime.run_checked(&["squeue", "-h", "-j", &id, "-o", "%i"]),
+        full
+    );
+}

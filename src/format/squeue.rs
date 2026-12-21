@@ -50,7 +50,7 @@ impl SqueueField {
 
     pub fn width(self) -> usize {
         match self {
-            Self::JobId => 12,
+            Self::JobId => 18,
             Self::Partition => 9,
             Self::Name => 10,
             Self::User => 12,
@@ -170,14 +170,15 @@ pub fn print_squeue_jobs(
             continue;
         }
         tasks.sort_unstable();
-        let id = format!(
-            "{array}_[{}]",
-            tasks
-                .iter()
-                .map(i32::to_string)
-                .collect::<Vec<_>>()
-                .join(",")
-        );
+        let ranges = tasks
+            .chunk_by(|a, b| b - a == 1)
+            .map(|run| match run {
+                [first, .., last] => format!("{first}-{last}"),
+                _ => run[0].to_string(),
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        let id = format!("{array}_[{ranges}]");
         for (column, field) in fields.iter().enumerate() {
             if matches!(field, SqueueField::JobId) {
                 rows[index][column] = id.clone();
@@ -199,6 +200,11 @@ pub fn print_squeue_jobs(
             false,
         );
     } else {
+        if let Some(column) = fields.iter().position(|f| matches!(f, SqueueField::JobId)) {
+            for row in &mut rows {
+                row[column].truncate(SqueueField::JobId.width());
+            }
+        }
         print_table(
             fields.iter().map(|field| TableColumn {
                 header: field.header().to_string(),
