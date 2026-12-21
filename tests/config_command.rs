@@ -17,11 +17,27 @@ fn config_shows_the_file_and_the_values_the_daemon_uses() {
     );
     assert!(stdout.contains("MSLOTD_CPU_COUNT=4"), "{stdout}");
     assert!(stdout.contains("daemon values:"), "{stdout}");
+    assert!(stdout.contains("MSLOTD_MESSAGE_TIMEOUT=10"), "{stdout}");
     assert!(stdout.contains("MSLOTD_CPU_COUNT=4"), "{stdout}");
     assert!(stdout.contains("MSLOTD_MEMORY_MB=4096"), "{stdout}");
     assert!(stdout.contains("MSLOTD_NODE_NAME="), "{stdout}");
     assert!(stdout.contains("MSLOTD_CPU_PARTITIONS=cpu"), "{stdout}");
     assert!(stdout.contains("MSLOTD_GPU_COUNT=0"), "{stdout}");
+}
+
+#[test]
+fn message_timeout_can_be_set_and_reset() {
+    let admin = Admin::new();
+    admin.start_service();
+    admin.checked(&["config", "set", "MSLOTD_MESSAGE_TIMEOUT=30"]);
+    let config = admin.stdout(&["config"]);
+    assert_eq!(config.matches("MSLOTD_MESSAGE_TIMEOUT=30").count(), 2);
+    admin.checked(&["config", "unset", "MSLOTD_MESSAGE_TIMEOUT"]);
+    assert!(
+        admin
+            .stdout(&["config"])
+            .contains("MSLOTD_MESSAGE_TIMEOUT=10")
+    );
 }
 
 #[test]
@@ -49,6 +65,8 @@ fn config_set_validates_before_writing() {
         ("MSLOTD_PRIORITY_MAX_AGE=0", "must be positive"),
         ("MSLOTD_PRIORITY_MAX_AGE=14-25", "out-of-range"),
         ("MSLOTD_PRIORITY_WEIGHT_AGE=-1", "nonnegative integer"),
+        ("MSLOTD_MESSAGE_TIMEOUT=0", "positive integer"),
+        ("MSLOTD_MESSAGE_TIMEOUT=-1", "positive integer"),
         ("MSLOTD_CPU_COUNT=0", "must be positive"),
         ("MSLOTD_CPU_COUNT=abc", "expected a positive integer"),
         ("MSLOTD_CPU_COUNT=4294967296", "expected a positive integer"),

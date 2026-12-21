@@ -90,19 +90,30 @@ pub(crate) fn run(
     deadlines.monotonic(Deadline::RetryConnectAt, Instant::now());
     deadlines.monotonic(
         Deadline::SubmissionExpires,
-        Instant::now() + Duration::from_secs(3),
+        Instant::now() + config.message_timeout(),
     );
+    let mut connected = false;
     let mut backoff = Duration::from_millis(100);
     let mut session = Session::new();
     let mut active: Option<Active> = None;
     loop {
         let due = deadlines.consume(0, Instant::now());
         if !session.accepted() && due.contains(&Deadline::SubmissionExpires) {
+            if connected {
+                return Err("timed out waiting for the daemon to accept the job".into());
+            }
             return Err("daemon is not running; start it with `mslotd service start`".into());
         }
         if !session.bound() && connection.is_none() && due.contains(&Deadline::RetryConnectAt) {
             match Channel::connect(&config.socket_path) {
                 Ok(mut channel) => {
+                    if !connected {
+                        connected = true;
+                        deadlines.monotonic(
+                            Deadline::SubmissionExpires,
+                            Instant::now() + config.message_timeout(),
+                        );
+                    }
                     if session.accepted() {
                         channel.send(&Request::Resume {
                             ticket: ticket.clone(),

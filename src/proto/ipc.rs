@@ -1,11 +1,14 @@
 use std::io::{BufRead, BufReader, Write};
+use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
 use crate::app::config::{AppConfig, RuntimePaths};
-use crate::app::error::{MslotdError, Result};
+use crate::app::error::Result;
 use crate::model::job::{JobRecord, JobState, NodeInfo, SubmitRequest};
+use nix::libc;
 
 #[derive(Debug, Default, Clone, Copy, Serialize, Deserialize)]
 pub enum SignalScope {
@@ -149,41 +152,22 @@ pub enum Response {
 }
 
 pub fn send_request(config: &RuntimePaths, request: &Request) -> Result<Response> {
-    let stream = connect(
-        config,
-        std::time::Instant::now() + std::time::Duration::from_secs(3),
-    )?;
-    exchange(stream, request)
+    let stream = connect(config, Instant::now() + config.message_timeout())?;
+    exchange(stream, request, Instant::now() + config.message_timeout())
 }
 
 pub fn send_request_until(
     config: &RuntimePaths,
     request: &Request,
-    deadline: std::time::Instant,
+    deadline: Instant,
 ) -> Result<Response> {
-    let connect_until = deadline.min(std::time::Instant::now() + std::time::Duration::from_secs(3));
-    let stream = connect(config, connect_until)?;
-    let remaining = deadline.saturating_duration_since(std::time::Instant::now());
-    if remaining.is_zero() {
-        return Err("timed out waiting for the daemon".into());
-    }
-    stream.set_read_timeout(Some(remaining))?;
-    stream.set_write_timeout(Some(remaining))?;
-    match exchange(stream, request) {
-        Err(MslotdError::Io(error))
-            if matches!(
-                error.kind(),
-                std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
-            ) =>
-        {
-            Err("timed out waiting for the daemon response".into())
-        }
-        result => result,
-    }
+    let limit = || deadline.min(Instant::now() + config.message_timeout());
+    let stream = connect(config, limit())?;
+    exchange(stream, request, limit())
 }
 
-fn connect(config: &RuntimePaths, until: std::time::Instant) -> Result<UnixStream> {
-    let mut backoff = std::time::Duration::from_millis(100);
+fn connect(config: &RuntimePaths, until: Instant) -> Result<UnixStream> {
+    let mut backoff = Duration::from_millis(100);
     loop {
         match UnixStream::connect(&config.socket_path) {
             Ok(stream) => return Ok(stream),
@@ -193,7 +177,7 @@ fn connect(config: &RuntimePaths, until: std::time::Instant) -> Result<UnixStrea
                     std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
                 ) =>
             {
-                let now = std::time::Instant::now();
+                let now = Instant::now();
                 if now >= until {
                     return Err(format!(
                         "daemon is not running: {error}; start it with `mslotd service start`"
@@ -201,28 +185,42 @@ fn connect(config: &RuntimePaths, until: std::time::Instant) -> Result<UnixStrea
                     .into());
                 }
                 std::thread::sleep(backoff.min(until - now));
-                backoff = (backoff * 2).min(std::time::Duration::from_secs(1));
+                backoff = (backoff * 2).min(Duration::from_secs(1));
             }
             Err(error) => return Err(error.into()),
         }
     }
 }
 
-fn exchange(mut stream: UnixStream, request: &Request) -> Result<Response> {
-    let body = serde_json::to_vec(request)?;
-    stream.write_all(&body)?;
-    stream.write_all(b"\n")?;
-    stream.flush()?;
-
-    let mut response = String::new();
-    let mut reader = BufReader::new(stream);
-    reader.read_line(&mut response)?;
-    if response.is_empty() {
-        return Err(MslotdError::from(
-            "daemon closed connection without a response",
-        ));
+fn exchange(stream: UnixStream, request: &Request, deadline: Instant) -> Result<Response> {
+    stream.set_nonblocking(true)?;
+    let mut body = serde_json::to_vec(request)?;
+    body.push(b'\n');
+    let mut pending = body.as_slice();
+    let mut reader = BufReader::new(&stream);
+    let mut response = Vec::new();
+    while Instant::now() < deadline {
+        let writing = !pending.is_empty();
+        let result = if writing {
+            (&stream).write(pending)
+        } else {
+            reader.read_until(b'\n', &mut response)
+        };
+        match result {
+            Ok(0) => return Err("daemon closed connection without a response".into()),
+            Ok(n) if writing => pending = &pending[n..],
+            Ok(_) => return Ok(serde_json::from_slice(&response)?),
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                let mut fds = [libc::pollfd {
+                    fd: stream.as_raw_fd(),
+                    events: if writing { libc::POLLOUT } else { libc::POLLIN },
+                    revents: 0,
+                }];
+                crate::util::wake::poll(&mut fds, Some(deadline))?;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error.into()),
+        }
     }
-
-    let response: Response = serde_json::from_str(&response)?;
-    Ok(response)
+    Err("timed out waiting for the daemon response".into())
 }

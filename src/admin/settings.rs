@@ -53,6 +53,7 @@ fn show() -> Result<()> {
 
 fn print_daemon(config: &AppConfig) {
     println!("daemon values:");
+    println!("  MSLOTD_MESSAGE_TIMEOUT={}", config.message_timeout_secs);
     println!("  MSLOTD_PRIORITY_TYPE={}", config.priority.kind);
     println!("  MSLOTD_PRIORITY_MAX_AGE={}", config.priority.max_age);
     println!("  MSLOTD_PRIORITY_WEIGHT_AGE={}", config.priority.age);

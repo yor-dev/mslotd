@@ -34,14 +34,14 @@ impl Cli {
             Commands::Uninstall(args) => return crate::admin::uninstall(args),
             _ => {}
         }
-        let config = match crate::proto::ipc::send_request(
-            &crate::app::config::RuntimePaths::load()?,
-            &crate::proto::ipc::Request::Config,
-        )? {
-            crate::proto::ipc::Response::Config { config } => *config,
-            crate::proto::ipc::Response::Error { message } => return Err(message.into()),
-            _ => return Err("unexpected configuration response".into()),
-        };
+        let paths = crate::app::config::RuntimePaths::load()?;
+        let mut config =
+            match crate::proto::ipc::send_request(&paths, &crate::proto::ipc::Request::Config)? {
+                crate::proto::ipc::Response::Config { config } => *config,
+                crate::proto::ipc::Response::Error { message } => return Err(message.into()),
+                _ => return Err("unexpected configuration response".into()),
+            };
+        config.paths.message_timeout_secs = paths.message_timeout_secs;
         match self.command {
             Commands::Daemon
             | Commands::Service(_)

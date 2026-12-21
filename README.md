@@ -125,9 +125,10 @@ shows it; the surviving processes are reported but never killed by identity gues
 
 Interactive commands support Ctrl-C, Ctrl-Z, `bg`, and `fg`. `mslotd salloc` starts
 the user's registered default shell when no command is supplied. Exit that shell to release the allocation
-and collect its remaining children. A client waiting for initial submission fails
-after three seconds if the daemon is unavailable; an accepted job can reconnect
-after a daemon restart.
+and collect its remaining children. Clients allow 10 seconds to connect and
+10 seconds for a response, separately for configuration lookup and submission.
+After acceptance, waiting for resources has no such deadline. An accepted job
+can reconnect after a daemon restart.
 
 ### Arrays and job IDs
 
@@ -292,6 +293,11 @@ variables inherited by the daemon override the file. Both `set` and `unset`
 edit that file and restart a registered service. If the restart fails, mslotd
 restores the previous file and tries to start the service again. Restart a
 manually launched daemon yourself. Edit `MSLOTD_ROOT` only in the file.
+
+Set `MSLOTD_MESSAGE_TIMEOUT` to a positive number of whole seconds to change
+the communication timeout (Slurm's `MessageTimeout`). For example, use
+`mslotd config set MSLOTD_MESSAGE_TIMEOUT=30` or override it for one command
+with `MSLOTD_MESSAGE_TIMEOUT=30 mslotd srun -t 1 hostname`.
 
 The machine totals are a scheduling budget, not a limit. By default the daemon
 uses this machine's CPU count, memory, and NVIDIA GPU count, and it does not

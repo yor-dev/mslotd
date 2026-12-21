@@ -10,13 +10,23 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RuntimePaths {
+    #[serde(default = "default_message_timeout")]
+    pub message_timeout_secs: u32,
     pub run_dir: PathBuf,
     pub jobs_dir: PathBuf,
     pub socket_path: PathBuf,
     pub db_path: PathBuf,
 }
 
+fn default_message_timeout() -> u32 {
+    10
+}
+
 impl RuntimePaths {
+    pub fn message_timeout(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(self.message_timeout_secs.into())
+    }
+
     pub fn load() -> Result<Self> {
         Self::from_settings(&Settings::read())
     }
@@ -39,7 +49,12 @@ impl RuntimePaths {
         if !root.is_absolute() {
             return Err("MSLOTD_ROOT must be an absolute path".into());
         }
+        let message_timeout_secs = match settings.value("MSLOTD_MESSAGE_TIMEOUT") {
+            Some(value) => parse_message_timeout(&value)?,
+            None => default_message_timeout(),
+        };
         Ok(Self {
+            message_timeout_secs,
             run_dir: root.join("run"),
             jobs_dir: root.join("lib/jobs"),
             socket_path: root.join("run/mslotd.sock"),
@@ -368,12 +383,23 @@ pub(crate) fn validate_setting_name(name: &str) -> Result<()> {
     Ok(())
 }
 
+fn parse_message_timeout(value: &str) -> Result<u32> {
+    value
+        .parse::<u32>()
+        .ok()
+        .filter(|&n| n > 0)
+        .ok_or_else(|| "MSLOTD_MESSAGE_TIMEOUT must be a positive integer in seconds".into())
+}
+
 pub(crate) fn validate_setting(name: &str, value: &str) -> Result<()> {
     validate_setting_name(name)?;
     let fail = |reason: &str| Err::<(), _>(format!("MSLOTD setting {name}: {reason}").into());
     match name {
         key if key.starts_with("MSLOTD_PRIORITY_") => {
             return super::priority::Priority::default().set(key, value);
+        }
+        "MSLOTD_MESSAGE_TIMEOUT" => {
+            parse_message_timeout(value)?;
         }
         "MSLOTD_CPU_COUNT" => {
             let parsed: u32 = value
@@ -596,6 +622,7 @@ fn normalize_gpu_name(value: &str) -> String {
 }
 
 const CONFIG_KEYS: &[&str] = &[
+    "MSLOTD_MESSAGE_TIMEOUT",
     "MSLOTD_ROOT",
     "MSLOTD_PRIORITY_TYPE",
     "MSLOTD_PRIORITY_MAX_AGE",
