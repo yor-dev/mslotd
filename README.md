@@ -198,6 +198,8 @@ Shared resource options for `mslotd sbatch`, `mslotd srun`, and `mslotd salloc`:
 Selecting `-p gpu` does not request a GPU. Use `-p gpu -G 1` to request one.
 `-G` does not change the configured default partition. GPU slots select
 `CUDA_VISIBLE_DEVICES`; they do not cap device memory or computation.
+Without a GPU slot the variable is empty, which hides GPUs from CUDA programs.
+Run `unset CUDA_VISIBLE_DEVICES` inside the job to use a GPU without reserving it.
 
 Batch options:
 

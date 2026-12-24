@@ -160,3 +160,49 @@ fn steps_inherit_the_exclusive_parents_allocated_gpus() {
             .contains("gres/gpu=2")
     );
 }
+
+#[test]
+fn cuda_devices_are_hidden_unless_the_job_requests_gpus() {
+    let r = TestRuntime::with_env(&[("MSLOTD_GPU_COUNT", "2")]);
+    let show = "printf '[%s]' \"${CUDA_VISIBLE_DEVICES-unset}\"";
+    let run = |args: &[&str]| {
+        let output = r
+            .command()
+            .env("CUDA_VISIBLE_DEVICES", "7")
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    for (gpu, expected) in [(&[][..], "[]"), (&["-pgpu", "-G1"][..], "[0]")] {
+        for command in ["srun", "salloc"] {
+            let args = [&[command, "-t1"], gpu, &["sh", "-c", show]].concat();
+            assert_eq!(run(&args), expected, "{args:?}");
+        }
+        let args = [&["sbatch", "-t1", "--parsable"], gpu, &["--wrap", show]].concat();
+        let id = run(&args).trim().parse().unwrap();
+        r.wait_for_job_state(id, "COMPLETED");
+        assert_eq!(
+            std::fs::read_to_string(r.root_dir().join(format!("slurm-{id}.out"))).unwrap(),
+            expected,
+            "{args:?}"
+        );
+    }
+}
+
+#[test]
+fn steps_keep_the_cuda_visibility_chosen_by_their_job() {
+    let r = TestRuntime::with_env(&[("MSLOTD_GPU_COUNT", "2")]);
+    let step = format!(
+        "{} srun sh -c 'printf \"[%s]\" \"${{CUDA_VISIBLE_DEVICES-unset}}\"'",
+        env!("CARGO_BIN_EXE_mslotd")
+    );
+    let body = format!("{step}; unset CUDA_VISIBLE_DEVICES; {step}");
+    let id = r.submit_batch(&["sbatch", "-t1", "--parsable", "--wrap", &body]);
+    r.wait_for_job_state(id, "COMPLETED");
+    assert_eq!(
+        std::fs::read_to_string(r.root_dir().join(format!("slurm-{id}.out"))).unwrap(),
+        "[][unset]"
+    );
+}

@@ -10,6 +10,10 @@ pub(crate) fn build(
     base: impl IntoIterator<Item = (String, String)>,
 ) -> BTreeMap<String, String> {
     let mut environment = base.into_iter().collect::<BTreeMap<_, _>>();
+    // Callers set the assigned GPUs; steps inherit their job's value.
+    if job.parent_job_id.is_none() {
+        environment.insert("CUDA_VISIBLE_DEVICES".into(), String::new());
+    }
     environment.insert(
         "SLURM_JOB_ID".into(),
         job.parent_job_id.unwrap_or(job.id).to_string(),
