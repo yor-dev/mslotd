@@ -187,7 +187,7 @@ fn directive_errors_include_script_line_and_option() {
             );
         }
         if ["-cwrong", "-c abc"].contains(&option) {
-            assert!(error.contains("invalid digit found in string"), "{error}");
+            assert!(error.contains("expected a CPU count"), "{error}");
         }
     }
 }

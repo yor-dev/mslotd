@@ -38,7 +38,7 @@ fn displayed_array_ids_work_for_queries_controls_and_cancellation() {
     r.run_checked(&[
         "scontrol",
         "update",
-        &format!("JobId={}", &id.to_string()),
+        &format!("JobId={}", id),
         "JobName=renamed",
     ]);
     let accounting = r.run_checked(&["sacct", "-j", &id.to_string(), "-Pn", "-o", "JobID,JobName"]);

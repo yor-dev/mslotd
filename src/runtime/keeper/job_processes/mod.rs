@@ -596,7 +596,7 @@ pub(crate) fn run_task(args: &[std::ffi::OsString]) -> Result<()> {
         .map_err(|_| "invalid task gate")?;
     let mut gate = unsafe { File::from_raw_fd(fd) };
     let mut go = [0];
-    if gate.read_exact(&mut go).is_err() || go != [b'G'] {
+    if gate.read_exact(&mut go).is_err() || go != *b"G" {
         return Err(crate::app::error::MslotdError::Exit(125));
     }
     drop(gate);

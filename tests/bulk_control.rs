@@ -77,12 +77,7 @@ fn whole_array_controls_skip_ineligible_elements_and_finish_before_printing() {
     for change in ["JobName=renamed", "Partition=other", "TimeLimit=2"] {
         let mut child = r
             .command()
-            .args([
-                "scontrol",
-                "update",
-                &format!("JobId={}", &job.to_string()),
-                change,
-            ])
+            .args(["scontrol", "update", &format!("JobId={}", job), change])
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()

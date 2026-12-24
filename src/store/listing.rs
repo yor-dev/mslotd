@@ -22,7 +22,7 @@ impl ReadView<'_> {
         ))?;
         let rows = stmt.query_map([], map_job(self.config()))?;
         let mut jobs = rows.collect::<std::result::Result<Vec<_>, _>>()?;
-        jobs.sort_by(|a, b| b.id.cmp(&a.id));
+        jobs.sort_by_key(|job| std::cmp::Reverse(job.id));
         Ok(filter_jobs(
             jobs, states, ids, user_name, partitions, None, None,
         ))
@@ -47,7 +47,7 @@ impl ReadView<'_> {
             }
         }
 
-        jobs.sort_by(|a, b| b.id.cmp(&a.id));
+        jobs.sort_by_key(|job| std::cmp::Reverse(job.id));
         if ids.is_some()
             && states.is_some_and(|states| states.iter().any(|state| !state.is_terminal()))
             && jobs

@@ -18,7 +18,7 @@ fn backfill_prevents_starvation_and_all_submission_paths_obey_priority() {
     r.run_checked(&[
         "scontrol",
         "update",
-        &format!("JobId={}", &running.to_string()),
+        &format!("JobId={}", running),
         "TimeLimit=10",
     ]);
     let head = r.submit_batch(&[

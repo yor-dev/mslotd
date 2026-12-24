@@ -11,7 +11,7 @@ fn scontrol_update_changes_pending_job_fields() {
     let output = runtime.run_checked(&[
         "scontrol",
         "update",
-        &format!("JobId={}", &job_id.to_string()),
+        &format!("JobId={}", job_id),
         "JobName=updated-name",
         "TimeLimit=00:01:00",
     ]);
@@ -45,7 +45,7 @@ fn scontrol_update_changes_pending_partition_and_queue_view() {
     let output = runtime.run_checked(&[
         "scontrol",
         "update",
-        &format!("JobId={}", &job_id.to_string()),
+        &format!("JobId={}", job_id),
         "Partition=gpu",
     ]);
     assert!(output.is_empty(), "stdout:\n{output}");
@@ -113,7 +113,7 @@ fn scontrol_update_priority_changes_pending_schedule_order() {
     let output = runtime.run_checked(&[
         "scontrol",
         "update",
-        &format!("JobId={}", &second_job_id.to_string()),
+        &format!("JobId={}", second_job_id),
         "Priority=4294967290",
     ]);
     assert!(output.is_empty(), "stdout:\n{output}");
@@ -154,7 +154,7 @@ fn scontrol_partition_updates_preserve_host_feature_constraints() {
     let output = runtime.run_output(&[
         "scontrol",
         "update",
-        &format!("JobId={}", &job_id.to_string()),
+        &format!("JobId={}", job_id),
         "Partition=beta",
     ]);
     assert!(output.status.success(), "{output:?}");
@@ -171,7 +171,7 @@ fn scontrol_update_rejects_job_name_change_after_completion() {
     let output = runtime.run_output(&[
         "scontrol",
         "update",
-        &format!("JobId={}", &job_id.to_string()),
+        &format!("JobId={}", job_id),
         "JobName=too-late",
     ]);
     assert!(
@@ -198,7 +198,7 @@ fn scontrol_update_rejects_priority_change_after_completion() {
     let output = runtime.run_output(&[
         "scontrol",
         "update",
-        &format!("JobId={}", &job_id.to_string()),
+        &format!("JobId={}", job_id),
         "Priority=999",
     ]);
     assert!(!output.status.success(), "unexpected success");
@@ -220,7 +220,7 @@ fn scontrol_update_rejects_partition_change_after_completion() {
     let output = runtime.run_output(&[
         "scontrol",
         "update",
-        &format!("JobId={}", &job_id.to_string()),
+        &format!("JobId={}", job_id),
         "Partition=cpu",
     ]);
     assert!(!output.status.success(), "unexpected success");
@@ -242,7 +242,7 @@ fn scontrol_update_rejects_time_limit_change_after_completion() {
     let output = runtime.run_output(&[
         "scontrol",
         "update",
-        &format!("JobId={}", &job_id.to_string()),
+        &format!("JobId={}", job_id),
         "TimeLimit=00:00:30",
     ]);
     assert!(!output.status.success(), "unexpected success");

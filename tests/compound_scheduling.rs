@@ -96,7 +96,7 @@ fn hold_update_release_keeps_changes_and_unblocks_execution() {
     runtime.run_checked(&[
         "scontrol",
         "update",
-        &format!("JobId={}", &job_id.to_string()),
+        &format!("JobId={}", job_id),
         "JobName=held-updated",
         "TimeLimit=00:01:00",
     ]);
