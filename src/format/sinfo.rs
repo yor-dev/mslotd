@@ -77,6 +77,9 @@ impl SinfoField {
         {
             return "UNKNOWN".into();
         }
+        if matches!(self, Self::Gres) && config.partition_error(&partition.name).is_some() {
+            return "UNKNOWN".into();
+        }
 
         match self {
             Self::Partition => {

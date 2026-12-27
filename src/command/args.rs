@@ -264,6 +264,9 @@ impl ResourceArgs {
         if !config.has_partition(&partition) {
             return Err(MslotdError::from(format!("unknown partition: {partition}")));
         }
+        if let Some(reason) = config.partition_error(&partition) {
+            return Err(format!("partition {partition} unavailable: {reason}").into());
+        }
 
         let requested_cpus = self.cpus_per_task.unwrap_or(Cpu::whole(1));
         let requested_tasks = self.ntasks.unwrap_or(1);

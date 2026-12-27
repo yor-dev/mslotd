@@ -7,7 +7,7 @@ use super::Store;
 impl Store {
     pub(super) fn partition_info(&self, partition: &str) -> Result<PartitionInfo> {
         let stats = self.load_partition_stats(partition)?;
-        let state = if self.config.unavailable_reason.is_some() {
+        let state = if self.config.partition_error(partition).is_some() {
             "drain".into()
         } else {
             partition_state(stats.allocated_cpus, self.config.total_cpus)

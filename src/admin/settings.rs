@@ -96,6 +96,9 @@ fn print_daemon(config: &AppConfig) {
     if let Some(reason) = &config.unavailable_reason {
         println!("node unavailable: {reason}");
     }
+    if let Some(reason) = &config.gpu_error {
+        println!("GPU partitions unavailable: {reason}");
+    }
 }
 
 fn set(entry: &str) -> Result<()> {

@@ -411,8 +411,10 @@ set と unset は環境の MSLOTD_ROOT と MSLOTD_CONFIG も拒否する。servi
 RuntimePaths は接続先だけを読む。AppConfig の総量、GPU 型、partition、feature、ノード名は daemon だけが起動時に確定する。
 command は Config 応答、attached は Start 応答の設定を使い、コマンド・task の起動では検出しない。
 設定にない総量は daemon 起動時に一度検出する。自動検出の永続 cache と周期的な再試行は置かない。
-設定の不正、未知の名前、読取失敗（ROOT が既知の場合）、存在する nvidia-smi の失敗は unavailable_reason に集約する。
+設定の不正、未知の名前、読取失敗（ROOT が既知の場合）は unavailable_reason に集約する。
 不明値を有効容量として使わず、mslotd sinfo は UNKNOWN/DRAIN と理由を表示する。新規投入と開始を止め、実行中の予約・照会・取消・復旧は継続する。
+存在する nvidia-smi の失敗と GPU 0 台の報告は gpu_error に入れ、GPU partition だけを DRAIN にする。CPU partition は受付と開始を続ける。
+GPU partition の Pending は ReqNodeNotAvail で残す。GPU 0 台とみなして partition を消すと NODE_FAIL になるため、検出失敗では消さない。
 原因か設定を直して daemon を再起動すると再評価する。nvidia-smi がない場合の GPU 0 は検出失敗とは区別する。
 MSLOTD_ROOT の既定は HOME/.local/share/mslotd であり cwd から作らない。設定 file が読めず ROOT も不明なら別 DB を選ばずエラーにする。設定 file を直すか MSLOTD_ROOT を既存 runtime に設定するまで、コマンドはエラーで止まり daemon は起動しない。
 既知の MSLOTD_ROOT があれば設定 file 障害中も同じ daemon へ接続する。サービスは本体の既定 config と runtime root を使い、環境指定を追加しない。

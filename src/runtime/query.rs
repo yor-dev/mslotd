@@ -47,6 +47,9 @@ fn pending_block_reason<'a>(
     if !store.config().has_partition(&job.partition) {
         return Ok(Some("PartitionDown"));
     }
+    if store.config().partition_error(&job.partition).is_some() {
+        return Ok(Some("ReqNodeNotAvail"));
+    }
     if job.client_suspended {
         return Ok(Some("Suspended"));
     }

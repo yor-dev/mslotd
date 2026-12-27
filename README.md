@@ -320,6 +320,9 @@ on the daemon and its parent groups. It rounds the CPU quota up to whole slots
 (1.8 CPUs gives two slots) and caps them at the number of CPUs allowed by affinity.
 Memory is the smaller of `MemTotal` and the cgroup memory limit, in whole MiB.
 Explicit CPU and memory settings override detection independently.
+If `nvidia-smi` exists but fails or finds no GPU, only the GPU partitions stop
+accepting and starting jobs; `sinfo -R` shows why. On a machine without a GPU,
+run `mslotd config set MSLOTD_GPU_COUNT=0`.
 
 | Variable | Meaning |
 | --- | --- |

@@ -72,6 +72,9 @@ pub struct AppConfig {
     pub hostname: String,
     pub node_hostname: String,
     pub unavailable_reason: Option<String>,
+    /// Why the GPU partitions accept no jobs; other partitions keep working.
+    #[serde(default)]
+    pub gpu_error: Option<String>,
     pub cancel_grace_secs: u64,
     pub total_cpus: u32,
     pub total_memory_mb: u64,
@@ -117,11 +120,14 @@ impl AppConfig {
                 .errors
                 .push("MSLOTD_MEMORY_MB exceeds the supported integer range".into());
         }
+        let mut gpu_error = None;
         let gpu = if settings.value("MSLOTD_GPU_COUNT").is_none() {
             match detect_gpu_info() {
                 Ok(gpu) => gpu,
                 Err(error) => {
-                    settings.errors.push(error.to_string());
+                    gpu_error = Some(format!(
+                        "{error}; fix the GPU or set MSLOTD_GPU_COUNT (0 without a GPU) and restart mslotd daemon"
+                    ));
                     DetectedGpuInfo::default()
                 }
             }
@@ -158,7 +164,10 @@ impl AppConfig {
         };
         let cpu_partitions = settings.partitions("MSLOTD_CPU_PARTITIONS", "cpu");
         let configured_gpu_partitions = settings.partitions("MSLOTD_GPU_PARTITIONS", "gpu");
-        let gpu_partitions = if total_gpus > 0 || settings.value("MSLOTD_GPU_PARTITIONS").is_some()
+        // Waiting GPU jobs would be ended if a detection failure removed their partition.
+        let gpu_partitions = if total_gpus > 0
+            || gpu_error.is_some()
+            || settings.value("MSLOTD_GPU_PARTITIONS").is_some()
         {
             configured_gpu_partitions
         } else {
@@ -208,6 +217,7 @@ impl AppConfig {
             hostname,
             node_hostname,
             unavailable_reason,
+            gpu_error,
             cancel_grace_secs: 2,
             total_cpus,
             total_memory_mb,
@@ -253,6 +263,14 @@ impl AppConfig {
 
     pub fn is_gpu_partition(&self, partition: &str) -> bool {
         self.gpu_partitions.iter().any(|name| name == partition)
+    }
+
+    pub(crate) fn partition_error(&self, partition: &str) -> Option<&str> {
+        self.unavailable_reason.as_deref().or_else(|| {
+            self.gpu_error
+                .as_deref()
+                .filter(|_| self.is_gpu_partition(partition))
+        })
     }
 
     pub(crate) fn cpu_partitions(&self) -> &[String] {
@@ -585,6 +603,9 @@ fn detect_gpu_info() -> Result<DetectedGpuInfo> {
     }
     let stdout = String::from_utf8(output.stdout)
         .map_err(|_| "GPU detection: invalid UTF-8 from nvidia-smi")?;
+    if stdout.starts_with("No devices were found") {
+        return Err("GPU detection: nvidia-smi found no devices".into());
+    }
     let (names, memory): (Vec<_>, Vec<_>) = stdout
         .lines()
         .map(str::trim)

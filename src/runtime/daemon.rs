@@ -30,6 +30,9 @@ pub fn run(config: AppConfig) -> Result<()> {
     if let Some(reason) = &config.unavailable_reason {
         eprintln!("node drained: {reason}");
     }
+    if let Some(reason) = &config.gpu_error {
+        eprintln!("GPU partitions drained: {reason}");
+    }
     config.ensure_dirs()?;
     let lock = std::fs::OpenOptions::new()
         .create(true)
@@ -849,6 +852,9 @@ fn validate(store: &Store, submission: &SubmitRequest, parent: Option<i64>) -> R
     let config = store.config();
     if let Some(reason) = &config.unavailable_reason {
         return Err(format!("node unavailable: {reason}").into());
+    }
+    if let Some(reason) = config.partition_error(&submission.partition) {
+        return Err(format!("partition {} unavailable: {reason}", submission.partition).into());
     }
     if let Some(message) = resource_shortfall(
         config,

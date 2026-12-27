@@ -10,7 +10,7 @@ pub(crate) fn run_sinfo(config: AppConfig, args: SinfoArgs) -> Result<()> {
         if !args.noheader {
             println!("REASON NODELIST");
         }
-        if let Some(reason) = &config.unavailable_reason {
+        for reason in config.unavailable_reason.iter().chain(&config.gpu_error) {
             println!("{reason} {}", config.hostname);
         }
         return Ok(());
