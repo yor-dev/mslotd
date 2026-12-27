@@ -207,8 +207,10 @@ impl<'a> QueryService<'a> {
                     user_name.as_deref(),
                     partitions.as_deref(),
                 )?;
-                let snapshot = planning_snapshot(&self.source)?;
-                explain(&mut jobs, &snapshot, *estimate_start);
+                if jobs.iter().any(|job| job.state == JobState::Pending) {
+                    let snapshot = planning_snapshot(&self.source)?;
+                    explain(&mut jobs, &snapshot, *estimate_start);
+                }
                 Response::Jobs { jobs }
             }
             Request::ListAccountingJobs {
@@ -240,6 +242,10 @@ impl<'a> QueryService<'a> {
                     explain(std::slice::from_mut(record), &snapshot, false);
                 }
                 Response::Job { job: Box::new(job) }
+            }
+            Request::ResolveJob { job_id, task_id } => {
+                let (ids, all_elements) = self.source.resolve_job(*job_id, *task_id)?;
+                Response::ResolvedJobs { ids, all_elements }
             }
             Request::Config => Response::Config {
                 config: Box::new(self.source.config().clone()),

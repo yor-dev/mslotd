@@ -1,5 +1,6 @@
 use crate::app::config::AppConfig;
 use crate::app::error::{MslotdError, Result};
+use crate::model::job::JobRecord;
 use crate::proto::ipc::{Request, Response, send_request};
 
 pub(crate) struct Selection {
@@ -30,37 +31,43 @@ pub(crate) fn resolve(config: &AppConfig, value: &str) -> Result<Selection> {
     let id = base
         .parse::<i64>()
         .map_err(|_| MslotdError::from(format!("invalid job id: {value}")))?;
-    let jobs = match send_request(
+    match send_request(
+        config,
+        &Request::ResolveJob {
+            job_id: id,
+            task_id: index,
+        },
+    )? {
+        Response::ResolvedJobs { ids, .. } if ids.is_empty() => {
+            Err(MslotdError::JobNotFound(value.into()))
+        }
+        Response::ResolvedJobs { ids, all_elements } => Ok(Selection { ids, all_elements }),
+        Response::Error { message } => Err(message.into()),
+        other => Err(format!("unexpected job resolution: {other:?}").into()),
+    }
+}
+
+pub(crate) fn load(config: &AppConfig, selection: &Selection) -> Result<Vec<JobRecord>> {
+    if let [id] = selection.ids[..] {
+        return Ok(vec![crate::command::helpers::load_job(config, id)?]);
+    }
+    match send_request(
         config,
         &Request::ListJobs {
             estimate_start: false,
             states: None,
-            ids: None,
+            ids: Some(selection.ids.clone()),
             user_name: None,
             partitions: None,
         },
     )? {
-        Response::Jobs { jobs } => jobs,
-        Response::Error { message } => return Err(message.into()),
-        other => return Err(format!("unexpected job listing: {other:?}").into()),
-    };
-    let all_elements = index.is_none() && jobs.iter().any(|job| job.array_job_id == Some(id));
-    let mut ids: Vec<_> = jobs
-        .into_iter()
-        .filter(|job| match index {
-            Some(index) => job.array_job_id == Some(id) && job.array_task_id == Some(index),
-            None => job.id == id || job.array_job_id == Some(id),
-        })
-        .map(|job| job.id)
-        .collect();
-    ids.sort_unstable();
-    if ids.is_empty() {
-        if index.is_some() {
-            return Err(MslotdError::JobNotFound(value.into()));
+        Response::Jobs { mut jobs } => {
+            jobs.sort_by_key(|job| job.id);
+            Ok(jobs)
         }
-        ids.push(id);
+        Response::Error { message } => Err(message.into()),
+        other => Err(format!("unexpected job listing: {other:?}").into()),
     }
-    Ok(Selection { ids, all_elements })
 }
 
 pub(crate) fn filters(config: &AppConfig, values: Option<Vec<String>>) -> Result<Option<Vec<i64>>> {
@@ -68,7 +75,11 @@ pub(crate) fn filters(config: &AppConfig, values: Option<Vec<String>>) -> Result
         .map(|values| {
             let mut ids = Vec::new();
             for value in values {
-                ids.extend(resolve(config, &value)?.ids);
+                match resolve(config, &value) {
+                    Ok(selection) => ids.extend(selection.ids),
+                    Err(MslotdError::JobNotFound(_)) if !value.contains('_') => {}
+                    Err(error) => return Err(error),
+                }
             }
             ids.sort_unstable();
             ids.dedup();

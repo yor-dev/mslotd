@@ -61,5 +61,9 @@ CREATE INDEX IF NOT EXISTS pending_cpu ON jobs(requested_cpus * requested_tasks)
 CREATE INDEX IF NOT EXISTS pending_order ON jobs(priority DESC, submit_time, id) WHERE state='PENDING' AND parent_job_id IS NULL;
 CREATE INDEX IF NOT EXISTS pending_begin ON jobs(begin_time, id) WHERE state='PENDING' AND parent_job_id IS NULL AND held=0;
 CREATE INDEX IF NOT EXISTS active_jobs ON jobs(id) WHERE reserved=1 AND parent_job_id IS NULL;
+CREATE INDEX IF NOT EXISTS job_state ON jobs(state);
+CREATE INDEX IF NOT EXISTS job_end ON jobs(end_time);
+CREATE INDEX IF NOT EXISTS array_members ON jobs(array_job_id, array_task_id) WHERE array_job_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS job_steps ON jobs(parent_job_id) WHERE parent_job_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS client_suspensions (job_id INTEGER PRIMARY KEY);

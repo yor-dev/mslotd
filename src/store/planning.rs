@@ -7,6 +7,7 @@ use crate::model::job::JobState;
 use crate::runtime::backfill::PlanningRow;
 
 const PENDING_COLUMNS: &str = "id, requested_cpus, requested_tasks, requested_memory_mb, requested_gpus, time_limit_secs, exclusive, array_job_id, array_task_limit, priority, submit_time, held, begin_time, dependency, CASE WHEN dependency LIKE '%singleton%' THEN name ELSE '' END, CASE WHEN dependency LIKE '%singleton%' THEN user_name ELSE '' END, EXISTS(SELECT 1 FROM client_suspensions s WHERE s.job_id=jobs.id), partition, nice, submit_seq, saved_priority";
+const DEPENDENCY_QUERY: &str = "SELECT state,start_time FROM jobs WHERE (id=?1 OR array_job_id=?1) AND (?2 IS NULL OR array_task_id=?2)";
 #[cfg(test)]
 thread_local! {static ROWS:std::cell::Cell<usize>=const {std::cell::Cell::new(0)};}
 fn map_pending(
@@ -102,7 +103,7 @@ impl ReadView<'_> {
                     .ok_or_else(|| format!("invalid dependency array index: {reference}"))
             })
             .transpose()?;
-        let mut stmt = self.conn.prepare("SELECT state,start_time FROM jobs WHERE (?2 IS NULL AND (id=?1 OR array_job_id=?1)) OR (array_job_id=?1 AND array_task_id=?2)")?;
+        let mut stmt = self.conn.prepare_cached(DEPENDENCY_QUERY)?;
         let rows = stmt.query_map(rusqlite::params![id, index], |row| {
             Ok((row.get::<_, String>(0)?, row.get(1)?))
         })?;
@@ -183,6 +184,53 @@ mod tests {
         assert_eq!(
             plan.reservation,
             Some((1, crate::runtime::backfill::StartTime::At(10)))
+        );
+    }
+    #[test]
+    fn queries_do_not_read_unrelated_history() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch(super::super::MIGRATION_SQL).unwrap();
+        let config = crate::app::config::AppConfig::load().unwrap();
+        let store = Store { conn, config };
+        // Reading a history row fails because its open mode is invalid.
+        store.conn.execute_batch("INSERT INTO jobs(id,parent_job_id,array_job_id,array_task_id,name,state,command,cwd,requested_cpus,requested_memory_mb,submit_time,end_time,open_mode) VALUES
+            (1,NULL,NULL,NULL,'old','COMPLETED','true','/tmp',1,1,0,10,'broken'),
+            (2,NULL,2,0,'array','RUNNING','true','/tmp',1,1,20,NULL,'append'),
+            (3,NULL,2,1,'array','COMPLETED','true','/tmp',1,1,20,30,'append'),
+            (4,2,NULL,NULL,'step','COMPLETED','true','/tmp',1,1,20,30,'append')").unwrap();
+        let view = store.view();
+        let ids = |jobs: Vec<crate::model::job::JobRecord>| {
+            jobs.iter().map(|job| job.id).collect::<Vec<_>>()
+        };
+        let list = |states, wanted| ids(view.list_jobs(states, wanted, None, None).unwrap());
+        assert_eq!(list(Some(&[JobState::Running]), None), [2]);
+        assert_eq!(list(None, Some(&[2, 3, 4])), [3, 2]);
+        let account = |wanted, start| {
+            ids(view
+                .list_accounting_jobs(None, wanted, None, None, start, None)
+                .unwrap())
+        };
+        assert_eq!(account(None, Some(20)), [4, 3, 2]);
+        assert_eq!(account(Some(&[2]), None), [4, 2]);
+        assert_eq!(view.resolve_job(2, None).unwrap(), (vec![2, 3], true));
+        assert_eq!(view.resolve_job(2, Some(1)).unwrap(), (vec![3], false));
+        assert_eq!(view.resolve_job(1, None).unwrap(), (vec![1], false));
+        assert_eq!(view.resolve_job(9, None).unwrap(), (vec![], false));
+        assert_eq!(view.dependency_rows("2").unwrap().len(), 2);
+        assert_eq!(view.dependency_rows("2_1").unwrap().len(), 1);
+        let plan = store
+            .conn
+            .prepare(&format!("EXPLAIN QUERY PLAN {DEPENDENCY_QUERY}"))
+            .unwrap()
+            .query_map(rusqlite::params![1, None::<i32>], |row| {
+                row.get::<_, String>(3)
+            })
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap();
+        assert!(
+            !plan.iter().any(|step| step.starts_with("SCAN")),
+            "{plan:?}"
         );
     }
     #[test]

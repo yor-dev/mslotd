@@ -71,6 +71,10 @@ pub enum Request {
     GetJob {
         job_id: i64,
     },
+    ResolveJob {
+        job_id: i64,
+        task_id: Option<i32>,
+    },
     HoldJob {
         job_id: i64,
     },
@@ -139,6 +143,10 @@ pub enum Response {
     },
     Job {
         job: Box<Option<JobRecord>>,
+    },
+    ResolvedJobs {
+        ids: Vec<i64>,
+        all_elements: bool,
     },
     Cancelled {
         job_id: i64,

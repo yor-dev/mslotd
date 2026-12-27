@@ -57,11 +57,7 @@ impl Action {
 
 pub(super) fn run(config: &AppConfig, reference: &str, action: Action) -> Result<()> {
     let selection = job_reference::resolve(config, reference)?;
-    let mut jobs = selection
-        .ids
-        .into_iter()
-        .map(|id| load_job(config, id))
-        .collect::<Result<Vec<_>>>()?;
+    let mut jobs = job_reference::load(config, &selection)?;
     if selection.all_elements && matches!(action, Action::Cancel) {
         jobs.sort_by_key(|job| {
             (

@@ -7,6 +7,19 @@ use crate::store::support::filter_jobs;
 use super::{JOB_SELECT_COLUMNS, ReadView, map_job};
 
 impl ReadView<'_> {
+    fn select_jobs(
+        &self,
+        condition: &str,
+        params: impl rusqlite::Params,
+    ) -> Result<Vec<JobRecord>> {
+        let columns = JOB_SELECT_COLUMNS.replace("export_env", "'[]' AS export_env");
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {columns} FROM jobs WHERE {condition} ORDER BY id DESC"
+        ))?;
+        let rows = stmt.query_map(params, map_job(self.config()))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
     pub fn list_jobs(
         &self,
         states: Option<&[JobState]>,
@@ -14,15 +27,19 @@ impl ReadView<'_> {
         user_name: Option<&str>,
         partitions: Option<&[String]>,
     ) -> Result<Vec<JobRecord>> {
-        let columns = JOB_SELECT_COLUMNS.replace("export_env", "'[]' AS export_env");
-        let mut stmt = self.conn.prepare(&format!(
-            "SELECT {columns}
-             FROM jobs
-             WHERE parent_job_id IS NULL"
-        ))?;
-        let rows = stmt.query_map([], map_job(self.config()))?;
-        let mut jobs = rows.collect::<std::result::Result<Vec<_>, _>>()?;
-        jobs.sort_by_key(|job| std::cmp::Reverse(job.id));
+        let jobs = if let Some(ids) = ids {
+            self.select_jobs(
+                "parent_job_id IS NULL AND id IN (SELECT value FROM json_each(?1))",
+                [serde_json::to_string(ids)?],
+            )
+        } else if let Some(states) = states {
+            self.select_jobs(
+                "parent_job_id IS NULL AND state IN (SELECT value FROM json_each(?1))",
+                [serde_json::to_string(states)?],
+            )
+        } else {
+            self.select_jobs("parent_job_id IS NULL", [])
+        }?;
         Ok(filter_jobs(
             jobs, states, ids, user_name, partitions, None, None,
         ))
@@ -37,17 +54,22 @@ impl ReadView<'_> {
         start_time: Option<i64>,
         end_time: Option<i64>,
     ) -> Result<Vec<JobRecord>> {
-        let columns = JOB_SELECT_COLUMNS.replace("export_env", "'[]' AS export_env");
-        let mut stmt = self.conn.prepare(&format!("SELECT {columns} FROM jobs"))?;
-        let rows = stmt.query_map([], map_job(self.config()))?;
-        let mut jobs = rows.collect::<std::result::Result<Vec<_>, _>>()?;
+        let mut jobs = if let Some(ids) = ids {
+            self.select_jobs(
+                "id IN (SELECT value FROM json_each(?1))
+                 OR parent_job_id IN (SELECT value FROM json_each(?1))",
+                [serde_json::to_string(ids)?],
+            )
+        } else if let Some(start) = start_time {
+            self.select_jobs("end_time IS NULL OR end_time >= ?1", [start])
+        } else {
+            self.select_jobs("TRUE", [])
+        }?;
         for job in &mut jobs {
             if job.state == JobState::Configuring {
                 job.state = JobState::Running;
             }
         }
-
-        jobs.sort_by_key(|job| std::cmp::Reverse(job.id));
         if ids.is_some()
             && states.is_some_and(|states| states.iter().any(|state| !state.is_terminal()))
             && jobs
@@ -55,14 +77,6 @@ impl ReadView<'_> {
                 .any(|job| ids.is_some_and(|ids| ids.contains(&job.id)) && job.state.is_terminal())
         {
             return Err("historical active-state queries for finished jobs are unsupported".into());
-        }
-        if let Some(ids) = ids {
-            jobs.retain(|job| {
-                ids.contains(&job.id)
-                    || job
-                        .parent_job_id
-                        .is_some_and(|parent| ids.contains(&parent))
-            });
         }
         Ok(filter_jobs(
             jobs, states, None, user_name, partitions, start_time, end_time,

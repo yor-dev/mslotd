@@ -42,26 +42,19 @@ pub(crate) fn run_squeue(config: AppConfig, args: SqueueArgs) -> Result<()> {
         ]),
     };
     let _ = args.all;
-    if let Some(ids) = &args.jobs
-        && ids.len() == 1
-    {
-        let selection = crate::command::job_reference::resolve(&config, &ids[0]).map_err(
-            |error| match error {
-                MslotdError::JobNotFound(_) => {
-                    MslotdError::from("slurm_load_jobs error: Invalid job id specified")
-                }
-                error => error,
-            },
-        )?;
-        if selection.ids.len() == 1
-            && matches!(
-                crate::command::helpers::load_job(&config, selection.ids[0]),
-                Err(MslotdError::JobNotFound(_))
-            )
-        {
-            return Err("slurm_load_jobs error: Invalid job id specified".into());
-        }
-    }
+    let ids = match args.jobs {
+        Some(jobs) if jobs.len() == 1 => Some(
+            crate::command::job_reference::resolve(&config, &jobs[0])
+                .map_err(|error| match error {
+                    MslotdError::JobNotFound(_) => {
+                        MslotdError::from("slurm_load_jobs error: Invalid job id specified")
+                    }
+                    error => error,
+                })?
+                .ids,
+        ),
+        jobs => crate::command::job_reference::filters(&config, jobs)?,
+    };
 
     match send_request(
         &config,
@@ -71,7 +64,7 @@ pub(crate) fn run_squeue(config: AppConfig, args: SqueueArgs) -> Result<()> {
                     .iter()
                     .any(|field| matches!(field, SqueueField::StartTime)),
             states: state_filter,
-            ids: crate::command::job_reference::filters(&config, args.jobs)?,
+            ids,
             user_name: crate::command::helpers::user_filter(args.user)?,
             partitions: args.partitions,
         },

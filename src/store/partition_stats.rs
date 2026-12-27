@@ -1,9 +1,7 @@
 use crate::model::cpu::Cpu;
-use rusqlite::params;
 
 use super::Store;
 use crate::app::error::Result;
-use crate::model::job::JobState;
 
 pub(super) struct PartitionStats {
     pub(super) allocated_cpus: Cpu,
@@ -22,8 +20,8 @@ impl Store {
             allocated_cpus,
             allocated_memory_mb,
             allocated_gpus,
-            running_jobs: self.count_top_level_jobs_in_partition(partition, JobState::Running)?,
-            pending_jobs: self.count_top_level_jobs_in_partition(partition, JobState::Pending)?,
+            running_jobs: self.count_top_level_jobs(partition, "reserved=1")?,
+            pending_jobs: self.count_top_level_jobs(partition, "state='PENDING'")?,
             used_gpu_ids: {
                 let mut ids = self.gpu_ids_in_use(None)?;
                 ids.sort_unstable();
@@ -32,10 +30,10 @@ impl Store {
         })
     }
 
-    fn count_top_level_jobs_in_partition(&self, partition: &str, state: JobState) -> Result<usize> {
+    fn count_top_level_jobs(&self, partition: &str, condition: &str) -> Result<usize> {
         let count = self.conn.query_row(
-            "SELECT COUNT(*) FROM jobs WHERE partition = ?1 AND CASE WHEN ?2='RUNNING' THEN reserved=1 ELSE state=?2 END AND parent_job_id IS NULL",
-            params![partition, state.as_str()],
+            &format!("SELECT COUNT(*) FROM jobs WHERE {condition} AND parent_job_id IS NULL AND partition = ?1"),
+            [partition],
             |row| row.get::<_, i64>(0),
         )?;
         Ok(count as usize)

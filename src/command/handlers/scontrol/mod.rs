@@ -10,8 +10,8 @@ pub(crate) fn run_scontrol(config: AppConfig, args: ScontrolArgs) -> Result<()> 
     let (reference, action) = match args.action.to_ascii_lowercase().as_str() {
         "show" if args.arguments.len() == 2 && args.arguments[0].eq_ignore_ascii_case("job") => {
             let selection = crate::command::job_reference::resolve(&config, &args.arguments[1])?;
-            for job_id in selection.ids {
-                show::run_show_job(&config, job_id)?;
+            for job in crate::command::job_reference::load(&config, &selection)? {
+                show::run_show_job(&config, &job)?;
             }
             return Ok(());
         }
