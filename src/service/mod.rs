@@ -10,6 +10,8 @@ mod drain;
 #[cfg(target_os = "macos")]
 mod launchd;
 #[cfg(not(target_os = "macos"))]
+mod supervisor;
+#[cfg(not(target_os = "macos"))]
 mod systemd;
 
 #[cfg(target_os = "macos")]
@@ -18,6 +20,8 @@ use launchd as platform;
 use systemd as platform;
 
 pub(crate) use drain::cancel_unfinished;
+#[cfg(not(target_os = "macos"))]
+pub(crate) use supervisor::supervise;
 
 pub(crate) fn run(action: ServiceAction) -> Result<()> {
     reject_environment("mslotd service")?;
@@ -48,7 +52,7 @@ pub(crate) fn loaded_binary() -> Result<Option<std::path::PathBuf>> {
 
 pub(crate) fn is_registered() -> Result<bool> {
     let definition = platform::definition_path(&home_dir()?);
-    if definition.exists() {
+    if platform::starts_at_login() && definition.exists() {
         return Ok(true);
     }
     Ok(platform::loaded_binary()?.is_some())

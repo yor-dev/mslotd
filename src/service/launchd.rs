@@ -10,6 +10,10 @@ const UNLOAD_POLL_INTERVAL: Duration = Duration::from_millis(100);
 const BOOTSTRAP_ATTEMPTS: u32 = 5;
 const BOOTSTRAP_RETRY_INTERVAL: Duration = Duration::from_millis(200);
 
+pub(super) fn starts_at_login() -> bool {
+    true
+}
+
 pub(super) fn definition_path(home: &Path) -> PathBuf {
     home.join("Library/LaunchAgents/local.mslotd.plist")
 }

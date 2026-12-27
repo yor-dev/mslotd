@@ -338,6 +338,9 @@ fn stop_failure_keeps_the_definition_and_blocks_reregistration() {
 
 #[test]
 fn stop_reports_a_service_command_that_cannot_run() {
+    if cfg!(target_os = "linux") && !std::path::Path::new("/run/systemd/system").exists() {
+        return;
+    }
     let s = Service::new();
     s.checked(&["service", "start"]);
     let empty = s.home.join("empty-path");

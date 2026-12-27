@@ -54,6 +54,8 @@ mslotd service stop
 
 `mslotd service stop` stops the daemon and removes the login registration. On Linux, registration enables user linger when allowed; removing the service does not disable it.
 
+Without systemd, as in most containers, the same commands work: `mslotd service start` runs the daemon in the background and restarts it if it exits. Its log is `daemon.log` in `MSLOTD_ROOT`. Nothing starts it after the container restarts, so add `mslotd service start` to the container's startup script. If the daemon should be the container's main process, run `mslotd daemon` instead.
+
 ## Use
 
 ```sh

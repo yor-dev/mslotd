@@ -54,6 +54,10 @@ fn run() -> Result<()> {
     if argv.get(1).is_some_and(|arg| arg == "__keeper") {
         return runtime::keeper::internal(&argv);
     }
+    #[cfg(not(target_os = "macos"))]
+    if argv.get(1).is_some_and(|arg| arg == "__supervise") {
+        return service::supervise();
+    }
     let cli = crate::command::cli::parse(argv);
     cli.run()
 }

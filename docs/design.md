@@ -364,6 +364,11 @@ start は current_exe() を canonicalize した絶対パスを plist/unit へ保
 runtime の既定 directory はサービス起動前に0700で作り、launchd の StandardErrorPath の親にする。
 サービス定義は同じ directory の一時 file を完成させてから rename で置換する。
 登録済みなら start は daemon を止めてから登録し直す。実行中の keeper と task は残る。
+systemd が PID 1 でない Linux（`systemctl is-system-running` が offline、または `systemctl` を実行できず `/run/systemd/system` もない）では、start が `__supervise` を別 session で起動する。
+supervisor は daemon の終了から1秒後に起動し直す。systemd が動いているのに登録へ失敗した場合は切り替えず、エラーにする。
+supervisor は stdin で継承した `run/supervisor.lock` の flock を生存中ずっと保持する。stop は lock の保持を確かめてから、そこに書かれた PID へ SIGTERM を送るため、再利用された PID を誤って止めない。
+daemon は親の終了で SIGTERM を受ける。stop は両方の lock が外れるまで待つ。keeper と task は残る。
+unit file は本体 path の記録として書くが、supervisor が動いていなければ登録なしとして扱う。
 stop は daemon を止め、自動起動の登録と定義 file を消す。keeper と task は残り、次の start で再接続する。登録がなければ not registered を出し、手動 daemon は止めない。
 start と stop は、登録済み service の本体 path（launchd は `launchctl print` の program、systemd は `systemctl --user show` の ExecStart、読めなければ unit file の ExecStart）を current_exe() の canonical path と比較する。
 違うときは service を止めず、両方の path を示して非ゼロで終わる。定義 file が消えていても、読み込まれている program が同じなら止める。

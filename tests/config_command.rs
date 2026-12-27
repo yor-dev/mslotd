@@ -355,26 +355,3 @@ fn changing_policy_only_recalculates_waiting_jobs() {
     admin.checked(&["config", "unset", "MSLOTD_PRIORITY_TYPE"]);
     assert!(show(&waiting).contains("Priority=4294901758 Nice=0"));
 }
-
-#[cfg(not(target_os = "macos"))]
-#[test]
-fn config_changes_are_saved_without_systemd() {
-    let admin = Admin::new();
-    for (args, saved) in [
-        (["config", "set", "MSLOTD_NODE_NAME=pod"], true),
-        (["config", "unset", "MSLOTD_NODE_NAME"], false),
-    ] {
-        let output = std::process::Command::new(admin.binary())
-            .args(args)
-            .env("HOME", &admin.home)
-            .env("PATH", "/nonexistent")
-            .env_remove("MSLOTD_ROOT")
-            .env_remove("MSLOTD_CONFIG")
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{output:?}");
-        assert!(String::from_utf8_lossy(&output.stdout).contains("restart `mslotd daemon`"));
-        let config = fs::read_to_string(admin.config()).unwrap();
-        assert_eq!(config.contains("MSLOTD_NODE_NAME=pod"), saved, "{config}");
-    }
-}

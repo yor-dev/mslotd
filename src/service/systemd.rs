@@ -3,8 +3,20 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use super::supervisor;
+use crate::app::config::home_dir;
 use crate::app::error::Result;
 use crate::util::env::current_user_name;
+
+/// False without systemd as PID 1, as in most containers; mslotd then supervises
+/// the daemon itself. Other systemctl failures stay errors.
+pub(super) fn starts_at_login() -> bool {
+    match Command::new("systemctl").arg("is-system-running").output() {
+        Ok(output) => output.stdout.trim_ascii() != b"offline",
+        // A missing systemctl under a running systemd is a PATH mistake.
+        Err(_) => Path::new("/run/systemd/system").exists(),
+    }
+}
 
 pub(super) fn definition_path(home: &Path) -> PathBuf {
     home.join(".config/systemd/user/mslotd.service")
@@ -32,7 +44,11 @@ WantedBy=default.target\n"
     )
 }
 
-pub(super) fn start(_definition: &Path) -> Result<()> {
+pub(super) fn start(definition: &Path) -> Result<()> {
+    if !starts_at_login() {
+        let binary = definition_binary(definition)?.ok_or("service definition is missing")?;
+        return supervisor::start(&binary);
+    }
     if !Command::new("loginctl")
         .arg("enable-linger")
         .arg(current_user_name())
@@ -50,6 +66,9 @@ pub(super) fn start(_definition: &Path) -> Result<()> {
 }
 
 pub(super) fn stop(definition: &Path) -> Result<bool> {
+    if !starts_at_login() {
+        return supervisor::stop();
+    }
     let output = Command::new("systemctl")
         .args(["--user", "stop", "mslotd.service"])
         .output()
@@ -128,7 +147,14 @@ pub(super) fn registered_binary(definition: &Path) -> Result<Option<PathBuf>> {
 }
 
 fn loaded_program() -> Result<Option<PathBuf>> {
-    let output = match Command::new("systemctl")
+    if !starts_at_login() {
+        return if supervisor::running()? {
+            definition_binary(&definition_path(&home_dir()?))
+        } else {
+            Ok(None)
+        };
+    }
+    let output = Command::new("systemctl")
         .args([
             "--user",
             "show",
@@ -137,12 +163,7 @@ fn loaded_program() -> Result<Option<PathBuf>> {
             "--value",
         ])
         .output()
-    {
-        Ok(output) => output,
-        // Containers often have no systemd, so nothing can be registered.
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(format!("could not run systemctl --user show: {error}").into()),
-    };
+        .map_err(|error| format!("could not run systemctl --user show: {error}"))?;
     if !output.status.success() {
         return Ok(None);
     }
