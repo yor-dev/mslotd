@@ -231,20 +231,31 @@ mod tests {
         assert_eq!(view.resolve_job(9, None).unwrap(), (vec![], false));
         assert_eq!(view.dependency_rows("2").unwrap().len(), 2);
         assert_eq!(view.dependency_rows("2_1").unwrap().len(), 1);
-        let plan = store
-            .conn
-            .prepare(&format!("EXPLAIN QUERY PLAN {DEPENDENCY_QUERY}"))
-            .unwrap()
-            .query_map(rusqlite::params![1, None::<i32>], |row| {
-                row.get::<_, String>(3)
-            })
-            .unwrap()
-            .collect::<rusqlite::Result<Vec<_>>>()
-            .unwrap();
-        assert!(
-            !plan.iter().any(|step| step.starts_with("SCAN")),
-            "{plan:?}"
-        );
+        use super::super::listing::{self, select_query};
+        for query in [
+            DEPENDENCY_QUERY.to_string(),
+            select_query(listing::QUEUED_IDS),
+            select_query(listing::QUEUED_SINCE),
+            select_query(listing::ACCOUNTING_IDS),
+            select_query(listing::ACCOUNTING_SINCE),
+        ] {
+            let mut statement = store
+                .conn
+                .prepare(&format!("EXPLAIN QUERY PLAN {query}"))
+                .unwrap();
+            let count = statement.parameter_count();
+            let plan = statement
+                .query_map(rusqlite::params_from_iter(vec!["1"; count]), |row| {
+                    row.get::<_, String>(3)
+                })
+                .unwrap()
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .unwrap();
+            assert!(
+                !plan.iter().any(|step| step.starts_with("SCAN jobs")),
+                "{query}: {plan:?}"
+            );
+        }
     }
     #[test]
     fn thousand_blocked_pending_queries_leave_store_unchanged() {

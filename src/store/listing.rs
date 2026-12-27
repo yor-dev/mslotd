@@ -9,16 +9,27 @@ use super::{JOB_SELECT_COLUMNS, ReadView, map_job};
 /// Finished jobs leave the queue after Slurm's default MinJobAge; accounting keeps them.
 const MIN_JOB_AGE_SECS: i64 = 300;
 
+pub(super) const QUEUED_IDS: &str =
+    "parent_job_id IS NULL AND id IN (SELECT value FROM json_each(?1))";
+pub(super) const QUEUED_SINCE: &str =
+    "parent_job_id IS NULL AND (end_time IS NULL OR end_time >= ?1)";
+pub(super) const ACCOUNTING_IDS: &str = "id IN (SELECT value FROM json_each(?1))
+     OR parent_job_id IN (SELECT value FROM json_each(?1))";
+pub(super) const ACCOUNTING_SINCE: &str = "end_time IS NULL OR end_time >= ?1";
+
+pub(super) fn select_query(condition: &str) -> String {
+    let columns = JOB_SELECT_COLUMNS.replace("export_env", "'[]' AS export_env");
+    // The unary plus keeps SQLite from scanning every job just to avoid the sort.
+    format!("SELECT {columns} FROM jobs WHERE {condition} ORDER BY +id DESC")
+}
+
 impl ReadView<'_> {
     fn select_jobs(
         &self,
         condition: &str,
         params: impl rusqlite::Params,
     ) -> Result<Vec<JobRecord>> {
-        let columns = JOB_SELECT_COLUMNS.replace("export_env", "'[]' AS export_env");
-        let mut stmt = self.conn.prepare(&format!(
-            "SELECT {columns} FROM jobs WHERE {condition} ORDER BY id DESC"
-        ))?;
+        let mut stmt = self.conn.prepare(&select_query(condition))?;
         let rows = stmt.query_map(params, map_job(self.config()))?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
@@ -31,13 +42,10 @@ impl ReadView<'_> {
         partitions: Option<&[String]>,
     ) -> Result<Vec<JobRecord>> {
         let jobs = if let Some(ids) = ids {
-            self.select_jobs(
-                "parent_job_id IS NULL AND id IN (SELECT value FROM json_each(?1))",
-                [serde_json::to_string(ids)?],
-            )
+            self.select_jobs(QUEUED_IDS, [serde_json::to_string(ids)?])
         } else {
             self.select_jobs(
-                "parent_job_id IS NULL AND (end_time IS NULL OR end_time >= ?1)",
+                QUEUED_SINCE,
                 [crate::util::time::now_ts() - MIN_JOB_AGE_SECS],
             )
         }?;
@@ -56,13 +64,9 @@ impl ReadView<'_> {
         end_time: Option<i64>,
     ) -> Result<Vec<JobRecord>> {
         let mut jobs = if let Some(ids) = ids {
-            self.select_jobs(
-                "id IN (SELECT value FROM json_each(?1))
-                 OR parent_job_id IN (SELECT value FROM json_each(?1))",
-                [serde_json::to_string(ids)?],
-            )
+            self.select_jobs(ACCOUNTING_IDS, [serde_json::to_string(ids)?])
         } else if let Some(start) = start_time {
-            self.select_jobs("end_time IS NULL OR end_time >= ?1", [start])
+            self.select_jobs(ACCOUNTING_SINCE, [start])
         } else {
             self.select_jobs("TRUE", [])
         }?;
