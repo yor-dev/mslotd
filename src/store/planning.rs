@@ -205,6 +205,19 @@ mod tests {
         let list = |states, wanted| ids(view.list_jobs(states, wanted, None, None).unwrap());
         assert_eq!(list(Some(&[JobState::Running]), None), [2]);
         assert_eq!(list(None, Some(&[2, 3, 4])), [3, 2]);
+        assert_eq!(list(None, None), [2]);
+        store
+            .conn
+            .execute(
+                "UPDATE jobs SET end_time=?1 WHERE id=3",
+                [crate::util::time::now_ts()],
+            )
+            .unwrap();
+        assert_eq!(list(None, None), [3, 2]);
+        store
+            .conn
+            .execute("UPDATE jobs SET end_time=30 WHERE id=3", [])
+            .unwrap();
         let account = |wanted, start| {
             ids(view
                 .list_accounting_jobs(None, wanted, None, None, start, None)

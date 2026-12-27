@@ -148,8 +148,8 @@ Replace example IDs with your submission's ID. `<array>_<index>` selects one
 array element. The bare array ID selects the whole array in `mslotd scancel`,
 `mslotd scontrol show|hold|release|update`, `mslotd sacct -j`, and `mslotd squeue -j`.
 `mslotd squeue` shows active jobs by default. `--all` includes all partitions, not
-finished jobs. Use `--states=all` for all retained states or `mslotd sacct -j ID` for
-history. Without `-j`, `mslotd sacct` defaults to jobs in today's time window. `mslotd scontrol show` also includes finished elements.
+finished jobs. `--states=all` adds jobs that finished within the last five minutes, like
+Slurm's default `MinJobAge`; use `mslotd sacct` for older history. Without `-j`, `mslotd sacct` defaults to jobs in today's time window. `mslotd scontrol show` also includes finished elements.
 `<parent>.<step>` identifies an allocation step.
 
 Array concurrency limits such as `%2` must be positive; `%0` is rejected.

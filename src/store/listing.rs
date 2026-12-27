@@ -6,6 +6,9 @@ use crate::store::support::filter_jobs;
 
 use super::{JOB_SELECT_COLUMNS, ReadView, map_job};
 
+/// Finished jobs leave the queue after Slurm's default MinJobAge; accounting keeps them.
+const MIN_JOB_AGE_SECS: i64 = 300;
+
 impl ReadView<'_> {
     fn select_jobs(
         &self,
@@ -32,13 +35,11 @@ impl ReadView<'_> {
                 "parent_job_id IS NULL AND id IN (SELECT value FROM json_each(?1))",
                 [serde_json::to_string(ids)?],
             )
-        } else if let Some(states) = states {
-            self.select_jobs(
-                "parent_job_id IS NULL AND state IN (SELECT value FROM json_each(?1))",
-                [serde_json::to_string(states)?],
-            )
         } else {
-            self.select_jobs("parent_job_id IS NULL", [])
+            self.select_jobs(
+                "parent_job_id IS NULL AND (end_time IS NULL OR end_time >= ?1)",
+                [crate::util::time::now_ts() - MIN_JOB_AGE_SECS],
+            )
         }?;
         Ok(filter_jobs(
             jobs, states, ids, user_name, partitions, None, None,

@@ -322,7 +322,7 @@ anchor PID は worker 起動時に固定して渡し、消失後の getppid() �
 step のない batch への既定 signal は無操作で成功する。
 
 job_reference が numeric ID、array_index、parent.step を実際の行 ID へ解決する。
-裸の array ID は全要素、array_index は単一要素。mslotd squeue の既定は実行中・待機中の active state であり、--all は partition の範囲だけを変える。履歴は --states=all または mslotd sacct -j で読む。
+裸の array ID は全要素、array_index は単一要素。mslotd squeue の既定は実行中・待機中の active state であり、--all は partition の範囲だけを変える。--states=all は終了後5分以内のジョブも含める（Slurm の MinJobAge の既定値と同じ）。それより古い履歴は mslotd sacct、または -j で ID を指定して読む。
 配列全体という選択範囲を IDs と共に保持し、要素が一つでも全体として扱う。
 control module が操作と選択範囲を受け、適用可否、IPC、出力の順序を引き受ける。hold/release と name/partition/priority 更新は Pending のみ、
 取消と時間更新は未終了の要素へ適用する。全体指定は対象外の件数を出す。hold/release と Pending 限定の更新で対象外があれば、適用できる変更の後に非ゼロを返す。適用先がゼロの場合と単一指定の対象外もエラーにする。
