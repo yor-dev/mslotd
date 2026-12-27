@@ -128,7 +128,7 @@ pub(super) fn registered_binary(definition: &Path) -> Result<Option<PathBuf>> {
 }
 
 fn loaded_program() -> Result<Option<PathBuf>> {
-    let output = Command::new("systemctl")
+    let output = match Command::new("systemctl")
         .args([
             "--user",
             "show",
@@ -137,7 +137,12 @@ fn loaded_program() -> Result<Option<PathBuf>> {
             "--value",
         ])
         .output()
-        .map_err(|error| format!("could not run systemctl --user show: {error}"))?;
+    {
+        Ok(output) => output,
+        // Containers often have no systemd, so nothing can be registered.
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(format!("could not run systemctl --user show: {error}").into()),
+    };
     if !output.status.success() {
         return Ok(None);
     }
