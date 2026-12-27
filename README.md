@@ -192,6 +192,7 @@ Shared resource options for `mslotd sbatch`, `mslotd srun`, and `mslotd salloc`:
 | `--mem` | Total declared memory, such as `512M` or `8G` |
 | `-t`, `--time` | Planned duration; not an execution deadline |
 | `-G`, `--gpus` | Total GPU slots; does not select a partition |
+| `--gres` | `gpu:N` is the same as `-G N`; `shard:N` reserves N shards of one GPU that other jobs may share |
 | `-D`, `--chdir` | Working directory |
 | `-C`, `--constraint` | Required configured features |
 
@@ -200,6 +201,14 @@ Selecting `-p gpu` does not request a GPU. Use `-p gpu -G 1` to request one.
 `CUDA_VISIBLE_DEVICES`; they do not cap device memory or computation.
 Without a GPU slot the variable is empty, which hides GPUs from CUDA programs.
 Run `unset CUDA_VISIBLE_DEVICES` inside the job to use a GPU without reserving it.
+
+`--gres=shard:N` lets jobs share a GPU, as in Slurm. By default each GPU has one
+shard per GB of its memory, so `-p gpu --gres=shard:4` reads as "4 GB of a GPU" and
+three such jobs fit on a 12 GB GPU. Set `MSLOTD_SHARDS_PER_GPU` to divide GPUs
+differently. The shards of a job always come from one GPU, and a GPU is never shared
+with a job that reserved it whole. Shards only limit how many jobs run together: a
+job can still use more memory than it reserved, and all shards together can exceed
+what is really free because the driver and display use some memory too.
 
 Batch options:
 
@@ -318,6 +327,7 @@ Explicit CPU and memory settings override detection independently.
 | `MSLOTD_CPU_COUNT` | CPUs that running jobs may declare in total; default: this machine's CPU count |
 | `MSLOTD_MEMORY_MB` | Memory in MiB that running jobs may declare in total; default: this machine's memory |
 | `MSLOTD_GPU_COUNT`, `MSLOTD_GPU_MODEL` | GPU slots and optional model name; default: GPUs that `nvidia-smi` reports |
+| `MSLOTD_SHARDS_PER_GPU` | Shards of each GPU for `--gres=shard:N`, 0 to disable; default: GB of memory of the smallest GPU that `nvidia-smi` reports, or 0 when `MSLOTD_GPU_COUNT` is set |
 | `MSLOTD_NODE_NAME` | Node name; defaults to the OS hostname |
 | `MSLOTD_CPU_PARTITIONS`, `MSLOTD_GPU_PARTITIONS` | Comma-separated partition names |
 | `MSLOTD_FEATURES` | Additional features available in every partition |

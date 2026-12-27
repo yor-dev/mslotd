@@ -32,6 +32,7 @@ pub(crate) fn run_salloc(config: AppConfig, args: SallocArgs) -> Result<()> {
         requested_tasks: resolved.requested_tasks,
         requested_memory_mb: resolved.requested_memory_mb,
         requested_gpus: resolved.requested_gpus,
+        requested_shards: resolved.requested_shards,
         allocation_only: true,
         dependency: None,
         array_spec: None,

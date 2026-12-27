@@ -9,7 +9,7 @@ it never kills a job. Actual CPU, memory, and GPU usage is not enforced.
 
 | Command | Accepted options |
 | --- | --- |
-| `mslotd sbatch`, `mslotd srun`, `mslotd salloc` | `-J/--job-name`, `-p/--partition`, `-c/--cpus-per-task`, `-n/--ntasks`, `--mem`, `-t/--time`, `-G/--gpus`, `-D/--chdir`, `-C/--constraint` |
+| `mslotd sbatch`, `mslotd srun`, `mslotd salloc` | `-J/--job-name`, `-p/--partition`, `-c/--cpus-per-task`, `-n/--ntasks`, `--mem`, `-t/--time`, `-G/--gpus`, `--gres`, `-D/--chdir`, `-C/--constraint` |
 | `mslotd sbatch` | Script and arguments, `--wrap`, `-o/--output`, `-e/--error`, `--open-mode`, `--export`, `--export-file`, `--nice[=N]`, `--begin`, `--exclusive`, `--requeue`, `--no-requeue`, `-d/--dependency`, `-a/--array`, `--parsable`, `-W/--wait` |
 | `mslotd srun` | Command and arguments, `--exact`, `--overlap`, `-i/--input=all\|0\|none`, `-o/--output`, `-e/--error`, `--pty`, `-l/--label`, `-u/--unbuffered` |
 | `mslotd salloc` | Command and arguments, or the registered interactive shell |
@@ -32,6 +32,9 @@ required unless `--wrap` is supplied. Width and alignment modifiers are rejected
 - Task count and total memory must be positive integers. GPUs
   are a nonnegative integer. Memory accepts K, M, G, and T units. GPUs require a
   configured GPU partition. `mslotd sbatch --exclusive` reserves all CPUs and, in a GPU partition, all GPUs.
+- `--gres` accepts one `gpu[:MODEL][:N]` or `shard[:MODEL][:N]` and cannot be combined
+  with `-G`. Slurm leaves the shard count to the administrator; mslotd defaults to one
+  shard per GB of GPU memory. A job's shards come from a single GPU.
 - `-t` accepts minutes, `minutes:seconds`, `hours:minutes:seconds`, and
   `days-hours[:minutes[:seconds]]`. Seconds round up to whole minutes.
 - The default `multifactor` mode uses the [Slurm example weights](https://slurm.schedmd.com/priority_multifactor.html)
@@ -64,7 +67,7 @@ required unless `--wrap` is supplied. Width and alignment modifiers are rejected
 - Output patterns accept `%%`, `%j`, `%A`, `%a`, `%x`, `%u`, and `%N`.
 - `--export` accepts ALL, NIL, names, and assignments. Names retain HOME and PATH. USER and LOGNAME are supplied from passwd when absent.
   NONE, numeric export-file descriptors, and filename stdin are rejected.
-- Steps inherit memory and GPUs. Explicit step `--mem` and `-G` overrides are
+- Steps inherit memory and GPUs. Explicit step `--mem`, `-G`, and `--gres` overrides are
   rejected. `--exact` or explicit `-c` reserves N × C CPUs inside the allocation;
   `--overlap` permits sharing. Default steps wait for all allocation CPUs.
 - `--pty` and `--unbuffered` require one task and an inherited terminal. Output
@@ -76,7 +79,8 @@ required unless `--wrap` is supplied. Width and alignment modifiers are rejected
 - Node percent codes are `%P %N %t %T %a %s %r %h %g %i %l %D %f %G %c %m`.
   Named fields are Partition, NodeHost, NodeList, StateCompact, StateLong, Features, Available, Size,
   Root, OverSubscribe, Groups, Reservation, Time, Nodes, CPUs, Memory, AllocMem,
-  GresUsed, and Gres.
+  GresUsed, and Gres. GresUsed lists used shards per GPU, such as `shard:4(4/12)`.
+  Columns are cut at 20 characters unless the list includes GresUsed or Gres.
 - Accounting fields are JobID, ArrayJobID, ArrayTaskID, JobName, Partition, User,
   Account, State, Reason, ExitCode, Elapsed, AllocCPUS, ReqMem, ReqTRES, AllocTRES,
   NodeList, Submit, Start, End, WorkDir, BatchFlag, and MaxRSS.

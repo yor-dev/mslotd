@@ -294,7 +294,7 @@ mod tests {
             store.running_usage_totals(None).unwrap(),
             (Cpu::whole(2), 256, 1)
         );
-        assert_eq!(store.gpu_ids_in_use(None).unwrap(), vec![0]);
+        assert_eq!(store.view().reserved_jobs().unwrap()[0].gpu_ids, vec![0]);
         assert_eq!(
             store
                 .view()

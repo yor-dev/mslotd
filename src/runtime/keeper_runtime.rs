@@ -177,7 +177,7 @@ impl KeeperRuntime {
         }
     }
 
-    pub fn launch(&mut self, store: &Store, job: &JobRecord) -> Result<()> {
+    pub fn launch(&mut self, store: &Store, job: &JobRecord, gpu_ids: Vec<u32>) -> Result<()> {
         let id = AttemptId {
             job: job.id,
             generation: job.requeue_count,
@@ -191,7 +191,6 @@ impl KeeperRuntime {
             })?;
         }
         let config = store.config();
-        let gpu_ids = store.allocate_gpu_ids(job.allocation(config)[2] as u32)?;
         self.engine.start(
             id,
             Some(Reservation {
@@ -355,7 +354,12 @@ impl KeeperRuntime {
         Ok(())
     }
 
-    pub fn start_attached(&mut self, store: &Store, job: &JobRecord) -> Result<()> {
+    pub fn start_attached(
+        &mut self,
+        store: &Store,
+        job: &JobRecord,
+        gpu_ids: Vec<u32>,
+    ) -> Result<()> {
         let a = self
             .engine
             .attempts
@@ -368,7 +372,7 @@ impl KeeperRuntime {
         } else {
             Some(Reservation {
                 declared: job.allocation(config),
-                gpu_ids: store.allocate_gpu_ids(job.allocation(config)[2] as u32)?,
+                gpu_ids,
             })
         };
         self.engine.start(id, reservation, config.capacity())?;

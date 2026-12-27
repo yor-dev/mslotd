@@ -47,12 +47,13 @@ pub(crate) fn run_srun(config: AppConfig, args: SrunArgs) -> Result<()> {
         }
         if args.resources.mem.is_some()
             || args.resources.gpus.is_some()
+            || args.resources.gres.is_some()
             || args.resources.partition.is_some()
             || args.resources.constraint.is_some()
             || args.resources.time.is_some()
         {
             return Err(
-                "--mem, -G, partition, constraint and time overrides are unsupported inside an allocation"
+                "--mem, -G, --gres, partition, constraint and time overrides are unsupported inside an allocation"
                     .into(),
             );
         }
@@ -101,6 +102,7 @@ pub(crate) fn run_srun(config: AppConfig, args: SrunArgs) -> Result<()> {
             requested_tasks: tasks,
             requested_memory_mb: job.requested_memory_mb,
             requested_gpus: job.requested_gpus,
+            requested_shards: job.requested_shards,
             allocation_only: true,
             dependency: None,
             array_spec: None,
@@ -154,6 +156,7 @@ pub(crate) fn run_srun(config: AppConfig, args: SrunArgs) -> Result<()> {
         requested_tasks: resolved.requested_tasks,
         requested_memory_mb: resolved.requested_memory_mb,
         requested_gpus: resolved.requested_gpus,
+        requested_shards: resolved.requested_shards,
         allocation_only: true,
         dependency: None,
         array_spec: None,

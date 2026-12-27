@@ -8,7 +8,6 @@ fn removed_options_and_fields_are_rejected_without_creating_jobs() {
         "-N1",
         "--ntasks-per-node=1",
         "--mem-per-cpu=512M",
-        "--gres=gpu:1",
         "--gpus-per-node=1",
         "--gpus-per-task=1",
         "--cpus-per-gpu=1",

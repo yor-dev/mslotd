@@ -60,7 +60,10 @@ pub(crate) fn run_sinfo(config: AppConfig, args: SinfoArgs) -> Result<()> {
                             .collect()
                     }),
                     args.noheader,
-                    true,
+                    // Slurm cuts columns at 20 characters, which would hide the shard counts.
+                    !fields
+                        .iter()
+                        .any(|field| matches!(field, SinfoField::Gres | SinfoField::GresUsed)),
                 );
             } else {
                 print_sinfo(&config, &partitions, &fields, args.noheader);

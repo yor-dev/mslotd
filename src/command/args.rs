@@ -47,6 +47,7 @@ pub(crate) const CORE_RESOURCE_LONG_FLAGS: &[&str] = &[
     "mem",
     "time",
     "gpus",
+    "gres",
     "chdir",
     "constraint",
 ];
@@ -158,6 +159,9 @@ pub struct ResourceArgs {
     /// Total GPUs to reserve in a GPU partition
     #[arg(long, short = 'G')]
     pub(crate) gpus: Option<u32>,
+    /// Reserve whole GPUs (gpu:1) or part of one shared GPU (shard:4)
+    #[arg(long, value_name = "gpu|shard[:MODEL][:N]", conflicts_with = "gpus")]
+    pub(crate) gres: Option<Gres>,
     /// Run the job in this directory
     #[arg(long, short = 'D')]
     pub(crate) chdir: Option<PathBuf>,
@@ -175,8 +179,49 @@ pub(crate) struct ResolvedResourceArgs {
     pub(crate) requested_tasks: u32,
     pub(crate) requested_memory_mb: u64,
     pub(crate) requested_gpus: u32,
+    pub(crate) requested_shards: u32,
     pub(crate) time_limit_secs: Option<u64>,
     pub(crate) constraint: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Gres {
+    shard: bool,
+    model: Option<String>,
+    count: u32,
+}
+
+impl std::str::FromStr for Gres {
+    type Err = String;
+
+    fn from_str(value: &str) -> std::result::Result<Self, String> {
+        let mut parts = value.split(':').collect::<Vec<_>>();
+        let shard = match parts.remove(0) {
+            "gpu" => false,
+            "shard" => true,
+            _ => return Err("expected gpu[:MODEL][:N] or shard[:MODEL][:N]".into()),
+        };
+        let count = match parts.last().map(|part| part.parse()) {
+            Some(Ok(count)) => {
+                parts.pop();
+                count
+            }
+            _ => 1,
+        };
+        match parts[..] {
+            [] => Ok(Self {
+                shard,
+                model: None,
+                count,
+            }),
+            [model] if !model.is_empty() && !value.contains(',') => Ok(Self {
+                shard,
+                model: Some(model.into()),
+                count,
+            }),
+            _ => Err("expected one gpu[:MODEL][:N] or shard[:MODEL][:N]".into()),
+        }
+    }
 }
 
 impl ResourceArgs {
@@ -235,7 +280,25 @@ impl ResourceArgs {
         if requested_memory_mb == 0 {
             return Err("memory (--mem) must be positive".into());
         }
-        let requested_gpus = self.gpus.unwrap_or(0);
+        let (requested_gpus, requested_shards) = match &self.gres {
+            Some(gres) => {
+                if let Some(model) = &gres.model
+                    && !model.eq_ignore_ascii_case(&config.gpu_model)
+                {
+                    return Err(format!(
+                        "--gres: GPU model {model} does not match this node ({})",
+                        config.gpu_model
+                    )
+                    .into());
+                }
+                if gres.shard {
+                    (0, gres.count)
+                } else {
+                    (gres.count, 0)
+                }
+            }
+            None => (self.gpus.unwrap_or(0), 0),
+        };
         let constraint = self.constraint.clone();
         if let Some(value) = constraint.as_deref() {
             validate_constraint(config, value, &partition)?;
@@ -253,6 +316,7 @@ impl ResourceArgs {
             requested_tasks,
             requested_memory_mb,
             requested_gpus,
+            requested_shards,
             time_limit_secs,
             constraint,
         })

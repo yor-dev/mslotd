@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     requested_tasks INTEGER NOT NULL DEFAULT 1,
     requested_memory_mb INTEGER NOT NULL,
     requested_gpus INTEGER NOT NULL DEFAULT 0,
+    requested_shards INTEGER NOT NULL DEFAULT 0,
     allocation_only INTEGER NOT NULL DEFAULT 0,
     reserved INTEGER NOT NULL DEFAULT 0,
     dependency TEXT,

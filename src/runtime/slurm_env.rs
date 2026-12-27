@@ -13,6 +13,13 @@ pub(crate) fn build(
     // Callers set the assigned GPUs; steps inherit their job's value.
     if job.parent_job_id.is_none() {
         environment.insert("CUDA_VISIBLE_DEVICES".into(), String::new());
+        environment.remove("SLURM_SHARDS_ON_NODE");
+    }
+    if job.requested_shards > 0 {
+        environment.insert(
+            "SLURM_SHARDS_ON_NODE".into(),
+            job.requested_shards.to_string(),
+        );
     }
     environment.insert(
         "SLURM_JOB_ID".into(),

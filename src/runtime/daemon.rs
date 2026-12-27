@@ -489,7 +489,8 @@ impl Server {
                     && record.state == JobState::Pending
                     && self.store.step_ready(&record)?
                 {
-                    self.runtime.start_attached(&self.store, &record)?;
+                    self.runtime
+                        .start_attached(&self.store, &record, Vec::new())?;
                     self.arm_starting(record.id);
                 }
                 if !existed {
@@ -718,14 +719,17 @@ impl Server {
         connection.close = true;
         Ok(Response::Submitted { job_id })
     }
-    fn start(&mut self, id: i64) -> Result<()> {
+    fn start(&mut self, id: i64, mut gpu_ids: Vec<u32>) -> Result<()> {
         let job = self.store.get_job(id)?.ok_or("job missing")?;
+        if job.exclusive {
+            gpu_ids = (0..job.allocation(self.store.config())[2] as u32).collect();
+        }
         if job.allocation_only || job.parent_job_id.is_some() {
             if self.peers.client(id).is_none() {
                 return Ok(());
             }
-            self.runtime.start_attached(&self.store, &job)?;
-        } else if let Err(error) = self.runtime.launch(&self.store, &job) {
+            self.runtime.start_attached(&self.store, &job, gpu_ids)?;
+        } else if let Err(error) = self.runtime.launch(&self.store, &job, gpu_ids) {
             self.runtime
                 .launch_failed(&self.store, id, error.to_string())?;
         }
@@ -754,9 +758,10 @@ impl Server {
             && !exclusive
             && self.store.view().fitting_pending(free, now)?
         {
-            for (id, decision) in super::query::planning_snapshot(&self.store.view())?.decisions {
+            let mut plan = super::query::planning_snapshot(&self.store.view())?;
+            for (id, decision) in plan.decisions {
                 if decision == super::backfill::Decision::Start {
-                    self.start(id)?;
+                    self.start(id, plan.gpu_ids.remove(&id).unwrap_or_default())?;
                 }
             }
         }
@@ -765,7 +770,7 @@ impl Server {
                 && self.peers.client(step.id).is_some()
                 && self.store.step_ready(&step)?
             {
-                self.start(step.id)?;
+                self.start(step.id, Vec::new())?;
             }
         }
         self.deadlines.clear_wall();
@@ -851,7 +856,7 @@ fn validate(store: &Store, submission: &SubmitRequest, parent: Option<i64>) -> R
         submission.requested_cpus,
         submission.requested_tasks,
         submission.requested_memory_mb,
-        submission.requested_gpus,
+        (submission.requested_gpus, submission.requested_shards),
         (config.total_cpus, config.total_memory_mb, config.total_gpus),
     ) {
         return Err(message.into());
@@ -865,7 +870,7 @@ fn resource_shortfall(
     cpus: Cpu,
     tasks: u32,
     memory_mb: u64,
-    gpus: u32,
+    (gpus, shards): (u32, u32),
     available: (u32, u64, u32),
 ) -> Option<String> {
     let gpu_total = if config.is_gpu_partition(partition) {
@@ -889,6 +894,16 @@ fn resource_shortfall(
                 "requested {resource}: {requested}, available total: {total} (partition {partition})"
             ));
         }
+    }
+    let shard_total = if gpu_total > 0 {
+        config.shards_per_gpu
+    } else {
+        0
+    };
+    if shards > shard_total {
+        return Some(format!(
+            "requested shards: {shards}, available per GPU: {shard_total} (partition {partition}); MSLOTD_SHARDS_PER_GPU sets the count"
+        ));
     }
     None
 }

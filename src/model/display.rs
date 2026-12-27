@@ -34,6 +34,9 @@ pub(crate) fn format_job_req_tres(job: &JobRecord) -> String {
     if job.requested_gpus > 0 {
         values.push(format!("gres/gpu={}", job.requested_gpus));
     }
+    if job.requested_shards > 0 {
+        values.push(format!("gres/shard={}", job.requested_shards));
+    }
     values.join(",")
 }
 
@@ -48,6 +51,8 @@ pub(crate) fn format_job_alloc_tres(config: &AppConfig, job: &JobRecord) -> Stri
     }
     if gpus > 0 {
         values.push(format!("gres/gpu={gpus}"));
+    } else if job.requested_shards > 0 {
+        values.push(format!("gres/shard={}", job.requested_shards));
     }
     values.join(",")
 }

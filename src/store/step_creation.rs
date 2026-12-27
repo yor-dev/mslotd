@@ -36,8 +36,8 @@ impl Store {
                 requested_cpus, requested_memory_mb, requested_tasks, requested_gpus, allocation_only,
                 dependency, array_job_id, array_task_id, array_task_count, array_task_limit,
                 submit_time, start_time, state_reason, time_limit_secs, begin_time, exclusive, script_path, stdout_path, stderr_path,
-                export_env, open_mode, [constraint], requeue, requeue_count, allocated_cpus, allocated_gpus, step_overlap, process_context
-            ) VALUES (?1, ?2, 0, ?18, ?3, ?4, 'PENDING', ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1, NULL, NULL, NULL, NULL, NULL, ?12, NULL, '', NULL, NULL, 0, '', '', '', ?16, 'truncate', NULL, 0, 0, ?13, ?14, ?15, ?17)",
+                export_env, open_mode, [constraint], requeue, requeue_count, allocated_cpus, allocated_gpus, step_overlap, process_context, requested_shards
+            ) VALUES (?1, ?2, 0, ?18, ?3, ?4, 'PENDING', ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1, NULL, NULL, NULL, NULL, NULL, ?12, NULL, '', NULL, NULL, 0, '', '', '', ?16, 'truncate', NULL, 0, 0, ?13, ?14, ?15, ?17, ?19)",
             params![
                 parent_job_id,
                 next_step_id as i64,
@@ -57,6 +57,7 @@ impl Store {
                 serde_json::to_string(&request.export_env)?,
                 request.process_context.as_ref().map(serde_json::to_string).transpose()?,
                 parent.priority,
+                parent.requested_shards,
             ],
         )?;
         let step_id = self.conn.last_insert_rowid();

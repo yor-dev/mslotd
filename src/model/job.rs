@@ -123,6 +123,8 @@ pub struct JobRecord {
     pub requested_tasks: u32,
     pub requested_memory_mb: u64,
     pub requested_gpus: u32,
+    #[serde(default)]
+    pub requested_shards: u32,
     pub allocation_only: bool,
     pub dependency: Option<String>,
     pub array_job_id: Option<i64>,
@@ -209,6 +211,8 @@ pub struct SubmitRequest {
     pub requested_tasks: u32,
     pub requested_memory_mb: u64,
     pub requested_gpus: u32,
+    #[serde(default)]
+    pub requested_shards: u32,
     pub allocation_only: bool,
     pub dependency: Option<String>,
     pub array_spec: Option<String>,

@@ -77,6 +77,8 @@ pub struct AppConfig {
     pub total_memory_mb: u64,
     pub total_gpus: u32,
     pub gpu_model: String,
+    #[serde(default)]
+    pub shards_per_gpu: u32,
     pub notify_command: Option<String>,
     features: Vec<String>,
     cpu_partitions: Vec<String>,
@@ -120,19 +122,15 @@ impl AppConfig {
                 Ok(gpu) => gpu,
                 Err(error) => {
                     settings.errors.push(error.to_string());
-                    DetectedGpuInfo {
-                        count: 0,
-                        model: None,
-                    }
+                    DetectedGpuInfo::default()
                 }
             }
         } else {
-            DetectedGpuInfo {
-                count: 0,
-                model: None,
-            }
+            DetectedGpuInfo::default()
         };
         let total_gpus = settings.number("MSLOTD_GPU_COUNT", true, || Ok(gpu.count));
+        let shards_per_gpu =
+            settings.number("MSLOTD_SHARDS_PER_GPU", true, || Ok(gpu.shards_per_gpu));
         let gpu_model = settings.value("MSLOTD_GPU_MODEL").or(gpu.model);
         if gpu_model
             .as_ref()
@@ -215,6 +213,7 @@ impl AppConfig {
             total_memory_mb,
             total_gpus,
             gpu_model: gpu_model.unwrap_or_default(),
+            shards_per_gpu,
             notify_command: settings
                 .value("MSLOTD_NOTIFY_CMD")
                 .filter(|value| !value.trim().is_empty()),
@@ -420,7 +419,7 @@ pub(crate) fn validate_setting(name: &str, value: &str) -> Result<()> {
                 return fail("exceeds the supported integer range");
             }
         }
-        "MSLOTD_GPU_COUNT" => {
+        "MSLOTD_GPU_COUNT" | "MSLOTD_SHARDS_PER_GPU" => {
             value
                 .parse::<u32>()
                 .map_err(|_| format!("MSLOTD setting {name}: expected an integer"))?;
@@ -539,9 +538,11 @@ fn parse_constraint_terms(value: &str) -> Vec<String> {
     features
 }
 
+#[derive(Default)]
 struct DetectedGpuInfo {
     count: u32,
     model: Option<String>,
+    shards_per_gpu: u32,
 }
 
 fn detect_gpu_info() -> Result<DetectedGpuInfo> {
@@ -565,13 +566,13 @@ fn detect_gpu_info() -> Result<DetectedGpuInfo> {
         }
     }
     let Some(path) = found else {
-        return Ok(DetectedGpuInfo {
-            count: 0,
-            model: None,
-        });
+        return Ok(DetectedGpuInfo::default());
     };
     let output = Command::new(&path)
-        .args(["--query-gpu=name", "--format=csv,noheader"])
+        .args([
+            "--query-gpu=name,memory.total",
+            "--format=csv,noheader,nounits",
+        ])
         .output()
         .map_err(|error| format!("GPU detection: {}: {error}", path.display()))?;
     if !output.status.success() {
@@ -584,11 +585,12 @@ fn detect_gpu_info() -> Result<DetectedGpuInfo> {
     }
     let stdout = String::from_utf8(output.stdout)
         .map_err(|_| "GPU detection: invalid UTF-8 from nvidia-smi")?;
-    let names = stdout
+    let (names, memory): (Vec<_>, Vec<_>) = stdout
         .lines()
         .map(str::trim)
-        .filter(|name| !name.is_empty())
-        .collect::<Vec<_>>();
+        .filter(|line| !line.is_empty())
+        .map(|line| line.rsplit_once(',').unwrap_or((line, "")))
+        .unzip();
     let model = names
         .first()
         .map(|name| normalize_gpu_name(name))
@@ -599,7 +601,17 @@ fn detect_gpu_info() -> Result<DetectedGpuInfo> {
             .try_into()
             .map_err(|_| "GPU count exceeds u32")?,
         model,
+        shards_per_gpu: shards_for_memory(&memory),
     })
+}
+
+/// One shard per GB of the smallest GPU, or none if a GPU does not report its memory.
+fn shards_for_memory(memory_mib: &[&str]) -> u32 {
+    memory_mib
+        .iter()
+        .map(|value| value.trim().parse::<u32>().unwrap_or(0))
+        .min()
+        .map_or(0, |mib| mib.saturating_add(512) / 1024)
 }
 
 fn nvidia_smi_candidates() -> &'static [&'static str] {
@@ -635,6 +647,7 @@ const CONFIG_KEYS: &[&str] = &[
     "MSLOTD_MEMORY_MB",
     "MSLOTD_GPU_COUNT",
     "MSLOTD_GPU_MODEL",
+    "MSLOTD_SHARDS_PER_GPU",
     "MSLOTD_NODE_NAME",
     "MSLOTD_CPU_PARTITIONS",
     "MSLOTD_GPU_PARTITIONS",
@@ -773,7 +786,16 @@ impl Settings {
 
 #[cfg(test)]
 mod tests {
-    use super::{nvidia_smi_candidates, parse_total_memory_mb};
+    use super::{nvidia_smi_candidates, parse_total_memory_mb, shards_for_memory};
+
+    #[test]
+    fn default_shards_match_gpu_memory_in_gb() {
+        assert_eq!(shards_for_memory(&[" 12282"]), 12);
+        assert_eq!(shards_for_memory(&["81920", "81920"]), 80);
+        assert_eq!(shards_for_memory(&["81920", "24564"]), 24);
+        assert_eq!(shards_for_memory(&[" [N/A]"]), 0);
+        assert_eq!(shards_for_memory(&[]), 0);
+    }
 
     #[test]
     fn failed_cpu_and_memory_detection_is_recorded_without_a_usable_capacity() {

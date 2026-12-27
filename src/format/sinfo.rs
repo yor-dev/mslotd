@@ -100,12 +100,18 @@ impl SinfoField {
             Self::GresUsed => partition.gres_used.clone(),
             Self::Gres => {
                 if partition.total_gpus == 0 {
-                    "(null)".into()
-                } else if config.gpu_model.is_empty() {
+                    return "(null)".into();
+                }
+                let mut gres = if config.gpu_model.is_empty() {
                     format!("gpu:{}", partition.total_gpus)
                 } else {
                     format!("gpu:{}:{}", config.gpu_model, partition.total_gpus)
+                };
+                if config.shards_per_gpu > 0 {
+                    let shards = u64::from(config.shards_per_gpu) * u64::from(partition.total_gpus);
+                    gres += &format!(",shard:{shards}");
                 }
+                gres
             }
             Self::Features => partition.features.clone(),
             Self::Cpus => partition.total_cpus.to_string(),

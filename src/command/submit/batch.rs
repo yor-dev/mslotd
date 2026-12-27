@@ -118,8 +118,8 @@ pub(super) fn resolve_batch_source(
             "mem" => "SBATCH_MEM_PER_NODE".into(),
             "time" => "SBATCH_TIMELIMIT".into(),
             "ntasks" | "cpus-per-task" => continue,
-            "job-name" | "partition" | "gpus" | "constraint" | "output" | "error" | "open-mode"
-            | "export" | "exclusive" | "requeue" | "no-requeue" | "wait" => {
+            "job-name" | "partition" | "gpus" | "gres" | "constraint" | "output" | "error"
+            | "open-mode" | "export" | "exclusive" | "requeue" | "no-requeue" | "wait" => {
                 format!("SBATCH_{}", long.replace('-', "_").to_ascii_uppercase())
             }
             _ => continue,

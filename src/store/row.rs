@@ -6,7 +6,7 @@ pub(crate) const JOB_SELECT_COLUMNS: &str = "id, parent_job_id, step_id, held, p
                     requested_tasks, requested_gpus, allocation_only, dependency, array_job_id,
                     array_task_id, array_task_count, array_task_limit, max_rss_kb,
                     submit_time, start_time, end_time, pid, pgid, exit_code, state_reason, term_signal, time_limit_secs, begin_time, exclusive,
-                    assigned_gpus, script_path, stdout_path, stderr_path, export_env, open_mode, [constraint], requeue, requeue_count, allocated_cpus, allocated_gpus, step_overlap, process_context, nice, submit_seq, saved_priority";
+                    assigned_gpus, script_path, stdout_path, stderr_path, export_env, open_mode, [constraint], requeue, requeue_count, allocated_cpus, allocated_gpus, step_overlap, process_context, nice, submit_seq, saved_priority, requested_shards";
 
 pub(super) fn priority(
     row: &rusqlite::Row<'_>,
@@ -35,6 +35,16 @@ pub(crate) fn map_job(
 ) -> impl FnMut(&rusqlite::Row<'_>) -> rusqlite::Result<JobRecord> + '_ {
     let now = crate::util::time::now_ts();
     move |row| read_job(row, config, now)
+}
+
+pub(super) fn gpu_ids(row: &rusqlite::Row<'_>, index: usize) -> rusqlite::Result<Vec<u32>> {
+    parse_gpu_ids(&row.get::<_, String>(index)?).map_err(|error| {
+        rusqlite::Error::FromSqlConversionFailure(
+            index,
+            rusqlite::types::Type::Text,
+            Box::new(error),
+        )
+    })
 }
 
 fn read_job(
@@ -79,6 +89,7 @@ fn read_job(
         requested_memory_mb: row.get(12)?,
         requested_tasks: row.get(13)?,
         requested_gpus: row.get(14)?,
+        requested_shards: row.get(49)?,
         allocation_only: row.get::<_, bool>(15)?,
         dependency: row.get(16)?,
         array_job_id: row.get(17)?,
@@ -101,13 +112,7 @@ fn read_job(
         time_limit_secs: row.get::<_, Option<i64>>(30)?.map(|value| value as u64),
         begin_time: row.get(31)?,
         exclusive: row.get::<_, bool>(32)?,
-        assigned_gpu_ids: parse_gpu_ids(&row.get::<_, String>(33)?).map_err(|error| {
-            rusqlite::Error::FromSqlConversionFailure(
-                33,
-                rusqlite::types::Type::Text,
-                Box::new(error),
-            )
-        })?,
+        assigned_gpu_ids: gpu_ids(row, 33)?,
         script_path: row.get(34)?,
         stdout_path: row.get(35)?,
         stderr_path: row.get(36)?,

@@ -15,8 +15,9 @@ impl Store {
         let gres_used = partition_gres_used(
             self.config.is_gpu_partition(partition) && self.config.total_gpus > 0,
             &self.config.gpu_model,
-            self.config.total_gpus,
+            self.config.shards_per_gpu,
             &stats.used_gpu_ids,
+            &stats.used_shards,
         );
         Ok(PartitionInfo {
             name: partition.to_string(),

@@ -135,6 +135,8 @@ pub(crate) fn print_scontrol_job(config: &AppConfig, job: &JobRecord, steps: &[J
     let alloc_tres = format_job_alloc_tres(config, job);
     let req_gres = if job.requested_gpus > 0 {
         format!("gpu:{}", job.requested_gpus)
+    } else if job.requested_shards > 0 {
+        format!("shard:{}", job.requested_shards)
     } else {
         "(null)".to_string()
     };

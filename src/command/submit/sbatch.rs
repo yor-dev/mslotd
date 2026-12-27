@@ -54,6 +54,7 @@ pub(crate) fn run_sbatch(config: AppConfig, args: SbatchArgs) -> Result<()> {
         requested_tasks: resolved.requested_tasks,
         requested_memory_mb: resolved.requested_memory_mb,
         requested_gpus: resolved.requested_gpus,
+        requested_shards: resolved.requested_shards,
         allocation_only: false,
         dependency: args.dependency.clone(),
         array_spec: args.array.clone(),

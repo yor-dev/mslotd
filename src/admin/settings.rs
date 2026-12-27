@@ -75,6 +75,7 @@ fn print_daemon(config: &AppConfig) {
     println!("  MSLOTD_MEMORY_MB={}", config.total_memory_mb);
     println!("  MSLOTD_GPU_COUNT={}", config.total_gpus);
     println!("  MSLOTD_GPU_MODEL={}", config.gpu_model);
+    println!("  MSLOTD_SHARDS_PER_GPU={}", config.shards_per_gpu);
     println!("  MSLOTD_NODE_NAME={}", config.hostname);
     println!(
         "  MSLOTD_CPU_PARTITIONS={}",

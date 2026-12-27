@@ -1,4 +1,3 @@
-mod allocation;
 mod array_creation;
 mod attempts;
 mod control_updates;
@@ -48,6 +47,7 @@ impl Store {
             ("step_overlap", "INTEGER NOT NULL DEFAULT 0"),
             ("process_context", "TEXT"),
             ("nice", "INTEGER NOT NULL DEFAULT 0"),
+            ("requested_shards", "INTEGER NOT NULL DEFAULT 0"),
         ] {
             if !columns.iter().any(|existing| existing == column) {
                 conn.execute(
@@ -195,6 +195,7 @@ mod tests {
             requested_tasks: 1,
             requested_memory_mb: 1,
             requested_gpus: 0,
+            requested_shards: 0,
             time_limit_secs: Some(10),
             exclusive: false,
             array_task_limit: None,
@@ -270,6 +271,7 @@ mod tests {
             requested_tasks: 1,
             requested_memory_mb: 64,
             requested_gpus: 0,
+            requested_shards: 0,
             allocation_only: false,
             dependency: None,
             array_spec: None,
@@ -330,6 +332,7 @@ mod tests {
             requested_tasks: 1,
             requested_memory_mb: 64,
             requested_gpus: 0,
+            requested_shards: 0,
             allocation_only: false,
             dependency: None,
             array_spec: None,

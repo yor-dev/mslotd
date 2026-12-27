@@ -81,7 +81,7 @@ pub fn parse(argv: Vec<OsString>) -> Cli {
                     "SRUN_{}",
                     arg.get_long().unwrap().to_ascii_uppercase()
                 )),
-                ("srun", Some("partition" | "gpus" | "constraint" | "job-name"))
+                ("srun", Some("partition" | "gpus" | "gres" | "constraint" | "job-name"))
                     if std::env::var_os("SLURM_JOB_ID").is_none() =>
                 {
                     Some(format!(
@@ -94,7 +94,7 @@ pub fn parse(argv: Vec<OsString>) -> Cli {
                 }
                 ("salloc", Some("mem")) => Some("SALLOC_MEM_PER_NODE".into()),
                 ("salloc", Some("time")) => Some("SALLOC_TIMELIMIT".into()),
-                ("salloc", Some("partition" | "gpus" | "constraint")) => Some(format!(
+                ("salloc", Some("partition" | "gpus" | "gres" | "constraint")) => Some(format!(
                     "SALLOC_{}",
                     arg.get_long().unwrap().to_ascii_uppercase()
                 )),
@@ -236,6 +236,7 @@ mod tests {
             mem: Some("2G".to_string()),
             time: Some("00:30:00".to_string()),
             gpus: Some(0),
+            gres: None,
             chdir: Some("/tmp".into()),
             constraint: None,
         };
@@ -262,6 +263,7 @@ mod tests {
             mem: None,
             time: None,
             gpus: None,
+            gres: None,
             chdir: None,
             constraint: Some("cpu".to_string()),
         };

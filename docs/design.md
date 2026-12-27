@@ -260,14 +260,16 @@ EMFILE/ENFILE 後は listener を一時的に外し、接続解放または名�
 状態、適格性、順序、容量が変わったら pass を要求し、poll 前に要求がなくなるまで処理する。
 query、通常 Signal、同値更新、古い EOF、送信継続などの no-op では scheduling を走らせない。
 
-Planner は17列の PlanningRow を読む。申告資源、配列、優先度、投入時刻、hold、client_suspended、
+Planner は PlanningRow を読む。申告資源、配列、優先度、投入時刻、hold、client_suspended、
 begin、dependency と singleton に必要な name/user だけを含む。attached、command、cwd、script、export_env は含めない。
-予約は8列の ActiveReservation、依存状態は state/start_time の狭い読み取りを使う。
+予約は ActiveReservation、依存状態は state/start_time の狭い読み取りを使う。
 
 配列への依存は保存された全要素を狭いstate/start_time射影で読む。afterokは全成功、afteranyは全終了、afternotokは全終了かつ失敗あり、afterは全開始（取消も成立）を要求する。array_indexは単一要素を選ぶ。
 
 indexed EXISTS で空き枠に入る Pending の有無を確認し、可能性があれば共通の EASY planner を使う。
 先頭一件だけの別 admission は置かない。配列 group の巡回、priority、依存、exclusive、GPU と全 submission 経路は同じ規則を通す。
+
+GPU の空きは台ごとのかけら（shard）数で数える。-G は台の全かけら、--gres=shard:N は1台の N かけらを取る。使う GPU は Planner が選び、開始処理は Plan.gpu_ids をそのまま使う。shard は空きの少ない GPU に詰め、待機中の先頭ジョブには使用中の GPU から割り当て、空いた GPU を backfill に残す。
 
 QueryService は ReadView だけを持ち、状態変更や Store の書込み API を持たない。
 Reason は snapshot から計算し、全 Pending 行へ反復 UPDATE しない。開始予測も利用者が要求した時だけ計算する。
@@ -338,7 +340,7 @@ mslotd srun の step は caller の cwd を使い、ntasks・CPU/task・名前�
 step の既定CPUは親の全割当、--exact と明示 -c は N*C、--overlap は共有である。
 Starting/Running/Draining の非overlap分を引いて開始し、収まらない step は client 所有の Pending で待つ。
 step 終了で schedule を要求し、周期起床は置かない。ホスト予約は親の分だけである。
-step の --mem/-G は部分メモリ消費と GPU ID 分配を実装していないため明示エラーのままにする。
+step の --mem/-G/--gres は部分メモリ消費と GPU ID 分配を実装していないため明示エラーのままにする。
 
 batch header の各行は shlex で shell word に分け、SbatchArgs から生成した CLI と同じ clap 定義で検査する。
 変数・command は展開しない。閉じない引用符、未対応 option、余った token のエラーには script path と行番号、問題の指定を含める。

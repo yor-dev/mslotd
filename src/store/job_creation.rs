@@ -43,8 +43,8 @@ impl Store {
                 parent_job_id, step_id, held, nice, name, user_name, state, partition, command, cwd, requested_cpus, requested_memory_mb,
                 requested_tasks, requested_gpus, allocation_only, dependency,
                 array_job_id, array_task_id, array_task_count, array_task_limit, submit_time,
-                state_reason, time_limit_secs, begin_time, exclusive, export_env, open_mode, [constraint], requeue, requeue_count, process_context, submit_seq
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31,
+                state_reason, time_limit_secs, begin_time, exclusive, export_env, open_mode, [constraint], requeue, requeue_count, process_context, requested_shards, submit_seq
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?33,
                 COALESCE((SELECT submit_seq FROM jobs WHERE parent_job_id IS NULL ORDER BY id DESC LIMIT 1), 0) + ?32)",
             params![
                 Option::<i64>::None,
@@ -82,6 +82,7 @@ impl Store {
                 0i64,
                 request.process_context.as_ref().map(serde_json::to_string).transpose()?,
                 array_job_id.is_none(),
+                request.requested_shards,
             ],
         )?;
 

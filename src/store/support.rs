@@ -128,8 +128,9 @@ pub(crate) fn partition_state(allocated_cpus: Cpu, total_cpus: u32) -> String {
 pub(crate) fn partition_gres_used(
     is_gpu_partition: bool,
     gpu_model: &str,
-    _total_gpus: u32,
+    shards_per_gpu: u32,
     ids: &[u32],
+    used_shards: &[u32],
 ) -> String {
     if !is_gpu_partition {
         return "N/A".to_string();
@@ -144,9 +145,21 @@ pub(crate) fn partition_gres_used(
         )
     };
 
-    if gpu_model.is_empty() {
+    let mut used = if gpu_model.is_empty() {
         format!("gpu:{}({idx})", ids.len())
     } else {
         format!("gpu:{gpu_model}:{}({idx})", ids.len())
+    };
+    if shards_per_gpu > 0 {
+        let each = used_shards
+            .iter()
+            .map(|used| format!("{used}/{shards_per_gpu}"))
+            .collect::<Vec<_>>();
+        used += &format!(
+            ",shard:{}({})",
+            used_shards.iter().sum::<u32>(),
+            each.join(",")
+        );
     }
+    used
 }

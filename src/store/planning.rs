@@ -6,7 +6,7 @@ use crate::app::error::Result;
 use crate::model::job::JobState;
 use crate::runtime::backfill::PlanningRow;
 
-const PENDING_COLUMNS: &str = "id, requested_cpus, requested_tasks, requested_memory_mb, requested_gpus, time_limit_secs, exclusive, array_job_id, array_task_limit, priority, submit_time, held, begin_time, dependency, CASE WHEN dependency LIKE '%singleton%' THEN name ELSE '' END, CASE WHEN dependency LIKE '%singleton%' THEN user_name ELSE '' END, EXISTS(SELECT 1 FROM client_suspensions s WHERE s.job_id=jobs.id), partition, nice, submit_seq, saved_priority";
+const PENDING_COLUMNS: &str = "id, requested_cpus, requested_tasks, requested_memory_mb, requested_gpus, time_limit_secs, exclusive, array_job_id, array_task_limit, priority, submit_time, held, begin_time, dependency, CASE WHEN dependency LIKE '%singleton%' THEN name ELSE '' END, CASE WHEN dependency LIKE '%singleton%' THEN user_name ELSE '' END, EXISTS(SELECT 1 FROM client_suspensions s WHERE s.job_id=jobs.id), partition, nice, submit_seq, saved_priority, requested_shards";
 const DEPENDENCY_QUERY: &str = "SELECT state,start_time FROM jobs WHERE (id=?1 OR array_job_id=?1) AND (?2 IS NULL OR array_task_id=?2)";
 #[cfg(test)]
 thread_local! {static ROWS:std::cell::Cell<usize>=const {std::cell::Cell::new(0)};}
@@ -23,6 +23,7 @@ fn map_pending(
         requested_tasks: r.get(2)?,
         requested_memory_mb: r.get(3)?,
         requested_gpus: r.get(4)?,
+        requested_shards: r.get(21)?,
         time_limit_secs: r.get(5)?,
         exclusive: r.get(6)?,
         array_job_id: r.get(7)?,
@@ -70,13 +71,17 @@ impl ReadView<'_> {
     }
 
     pub(crate) fn reserved_jobs(&self) -> Result<Vec<crate::runtime::backfill::ActiveReservation>> {
-        let mut statement=self.conn.prepare("SELECT id,COALESCE(allocated_cpus,requested_cpus*requested_tasks),requested_memory_mb,COALESCE(allocated_gpus,requested_gpus),start_time,time_limit_secs,exclusive,array_job_id FROM jobs WHERE reserved=1 AND parent_job_id IS NULL ORDER BY id")?;
+        let mut statement=self.conn.prepare("SELECT id,COALESCE(allocated_cpus,requested_cpus*requested_tasks),requested_memory_mb,COALESCE(allocated_gpus,requested_gpus),start_time,time_limit_secs,exclusive,array_job_id,requested_shards,assigned_gpus FROM jobs WHERE reserved=1 AND parent_job_id IS NULL ORDER BY id")?;
         let rows = statement.query_map([], |r| {
             let start: Option<i64> = r.get(4)?;
             let duration: Option<i64> = r.get(5)?;
+            let gpus: u64 = r.get(3)?;
             Ok(crate::runtime::backfill::ActiveReservation {
                 id: r.get(0)?,
-                declared: [r.get::<_, Cpu>(1)?.0, r.get(2)?, r.get(3)?],
+                declared: [r.get::<_, Cpu>(1)?.0, r.get(2)?, gpus],
+                // An exclusive job takes whole GPUs even if it asked for shards.
+                shards: if gpus == 0 { r.get(8)? } else { 0 },
+                gpu_ids: super::row::gpu_ids(r, 9)?,
                 end: start.zip(duration).map(|(s, d)| s.saturating_add(d)),
                 exclusive: r.get(6)?,
                 array_job_id: r.get(7)?,
@@ -176,7 +181,7 @@ mod tests {
             )
             .unwrap();
         let active = store.view().reserved_jobs().unwrap();
-        let plan = crate::runtime::backfill::plan(store.config.capacity(), &active, &pending, 1);
+        let plan = crate::runtime::backfill::plan(store.config.capacity(), 0, &active, &pending, 1);
         assert_eq!(
             plan.decisions,
             vec![(1, crate::runtime::backfill::Decision::Resources)]
